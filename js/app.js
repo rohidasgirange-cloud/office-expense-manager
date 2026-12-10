@@ -1,5 +1,5 @@
 /* =====================================================================
-   Second Opinion – Office Expense Manager
+   Second Opnion – Office Expense Manager
    Plain JavaScript + Supabase. No build step.
    ===================================================================== */
 (() => {
@@ -177,14 +177,14 @@
   function renderLogin() {
     $('#root').innerHTML = `
       <div class="login-page"><div class="login-card">
-        <div class="login-brand">${logoHTML()}<h1>${esc(C.BRAND)}</h1><p>${esc(C.TAGLINE)}</p></div>
+        <div class="login-brand">${logoHTML()}<h1>${esc(C.APP_NAME || 'Office Expense Manager')}</h1><p>${esc(C.APP_SUB || '')}</p></div>
         <form id="loginForm" class="form" style="grid-template-columns:1fr">
           <div class="field"><label>Email</label><input class="input" type="email" name="email" required autocomplete="username"></div>
           <div class="field"><label>Password</label><input class="input" type="password" name="password" required autocomplete="current-password"></div>
           <button class="btn btn-gold btn-block" type="submit">Login</button>
           <button class="btn btn-ghost btn-block btn-sm" type="button" id="forgotBtn">Forgot password?</button>
         </form>
-        <p class="login-sub">Office Expense Manager · ऑफिस खर्च व्यवस्थापन</p>
+        <p class="login-sub">${esc(C.BRAND)} · ${esc(C.TAGLINE)}</p>
       </div></div>`;
     fixLogos();
     const f = $('#loginForm');

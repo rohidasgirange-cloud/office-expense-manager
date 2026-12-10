@@ -1,5 +1,5 @@
 // =====================================================================
-//  Second Opinion – Office Expense Manager : configuration
+//  Second Opnion – Office Expense Manager : configuration
 //  Supabase → Project Settings → API  मधून खालील दोन गोष्टी कॉपी करा.
 //  (anon public key इथे ठेवणं सुरक्षित आहे — डेटा RLS ने सुरक्षित आहे.)
 // =====================================================================
@@ -7,7 +7,9 @@ window.APP_CONFIG = {
   SUPABASE_URL: "https://eixrjldriwjxngitscem.supabase.co",
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVpeHJqbGRyaXdqeG5naXRzY2VtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MzY4NzksImV4cCI6MjExMjQxMjg3OX0.ExKlcfHDsVUNe4T5136CigCO8bEE7xm2_yiXS7Kbr1g",
 
-  BRAND: "Second Opinion",
+  BRAND: "Second Opnion",
+  APP_NAME: "Office Expense Manager",
+  APP_SUB: "ऑफिस खर्च व्यवस्थापन",
   TAGLINE: "One Stop for Property Solution",
 
   // Office share per deal type (must match schema.sql → income_before)
