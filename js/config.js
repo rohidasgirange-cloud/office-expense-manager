@@ -4,8 +4,8 @@
 //  (anon public key इथे ठेवणं सुरक्षित आहे — डेटा RLS ने सुरक्षित आहे.)
 // =====================================================================
 window.APP_CONFIG = {
-  SUPABASE_URL: "https://YOUR-PROJECT-ID.supabase.co",
-  SUPABASE_ANON_KEY: "YOUR-ANON-PUBLIC-KEY",
+  SUPABASE_URL: "https://eixrjldriwjxngitscem.supabase.co",
+  SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVpeHJqbGRyaXdqeG5naXRzY2VtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MzY4NzksImV4cCI6MjExMjQxMjg3OX0.ExKlcfHDsVUNe4T5136CigCO8bEE7xm2_yiXS7Kbr1g",
 
   BRAND: "Second Opinion",
   TAGLINE: "One Stop for Property Solution",
