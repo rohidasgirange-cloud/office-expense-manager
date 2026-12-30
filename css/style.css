@@ -648,7 +648,7 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 @media (max-width: 860px) {
   .dash-first { display: flex; flex-direction: column; }
   .dash-first .dash-att2 { margin-bottom: 10px; }
-  .my-strip { display: block; margin-top: auto; margin-bottom: 14px; }
+  .my-strip { display: block; margin-top: auto; margin-bottom: 36px; }
   .ms-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 8px 10px; box-shadow: var(--shadow); }
   .ms-row { display: grid; grid-template-columns: 1.5fr .9fr .9fr .8fr 1.1fr; align-items: center; gap: 4px; font-size: 12.5px; }
   .ms-h { font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
