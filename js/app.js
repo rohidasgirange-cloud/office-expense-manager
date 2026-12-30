@@ -162,6 +162,9 @@
   const toB64 = file => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(file); });
   // returns { path, error }; path is "gdrive:<id>" for Drive files
   async function putFile(path, file) {
+    file = await compressImage(file);
+    if (uploadTypeError(file)) return { path: null, error: new Error(uploadTypeError(file)) };
+    if (file.size > 10 * 1024 * 1024) return { path: null, error: new Error('File 10 MB पेक्षा मोठी आहे. PDF छोटी करा किंवा फोटो टाका.') };
     if (C.DRIVE_UPLOAD_URL) {
       try {
         const kind = (path.match(/-(checkin|in|leave|reach|out|product|payment)-/) || [, 'bills'])[1];
@@ -650,14 +653,13 @@
   // passport photo: square, small (320 px), cut from the top-centre where the face usually is
   function squarePhoto(file) {
     return new Promise((res, rej) => {
-      const img = new Image();
-      img.onload = () => {
+      loadImg(file).then(src => {
+        const img = { width: src.width || src.naturalWidth, height: src.height || src.naturalHeight };
         const side = Math.min(img.width, img.height), sx = (img.width - side) / 2, sy = img.height > img.width ? Math.min((img.height - side) * 0.2, img.height - side) : 0;
         const c = document.createElement('canvas'); c.width = c.height = 320;
-        c.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, 320, 320);
+        c.getContext('2d').drawImage(src, sx, sy, side, side, 0, 0, 320, 320);
         c.toBlob(b => b ? res(b) : rej(new Error('photo')), 'image/jpeg', 0.85);
-      };
-      img.onerror = rej; img.src = URL.createObjectURL(file);
+      }, rej);
     });
   }
   async function loadPhotos() {
@@ -683,7 +685,7 @@
     return `<form class="form" id="epForm">
       <div class="field full ep-photo"><div class="ep-ph" id="epPhPrev">${S.photoUrl && S.photoUrl[uid] ? `<img alt="" src="${esc(S.photoUrl[uid])}">` : '<span>👤</span>'}</div>
         <div><label>Passport size photo / पासपोर्ट फोटो <span class="badge b-pending">Compulsory</span></label>
-        <input class="input" type="file" name="photo" accept="image/*" capture="user"><div class="sub muted">फक्त चेहरा: समोर बघून, साध्या बॅकग्राउंडवर. फोटो चौकोनी कापला जाईल. हा फोटो टीमला दिसेल.</div></div></div>
+        <input class="input" type="file" name="photo" accept="image/*"><div class="sub muted">फक्त चेहरा: समोर बघून, साध्या बॅकग्राउंडवर. फोटो चौकोनी कापला जाईल. हा फोटो टीमला दिसेल.</div></div></div>
       ${EP_FIELDS.map(([k, l, t, req]) => `<div class="field${t === 'textarea' ? ' full' : ''}"><label>${esc(l)}${req ? ' <span class="badge b-pending">Compulsory</span>' : ''}</label>${t === 'textarea' ? `<textarea class="input" name="${k}" rows="3" placeholder="घर क्रमांक, रस्ता, एरिया, शहर, पिन कोड">${val(k)}</textarea>` : t === 'blood' ? `<select class="input" name="${k}"><option value="">Select…</option>${['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => `<option ${e[k] === b ? 'selected' : ''}>${b}</option>`).join('')}</select>` : `<input class="input" type="${t}" name="${k}" value="${k === 'full_name' && !e[k] ? esc(realName(S.profiles[uid]) || '') : k === 'email' && !e[k] ? esc((S.profiles[uid] || {}).email || '') : val(k)}" ${k === 'full_name' ? 'placeholder="First and last name / नाव आणि आडनाव"' : ''}${t === 'tel' ? 'inputmode="numeric" maxlength="10" placeholder="10 digits"' : ''} ${k === 'pan_no' ? 'placeholder="ABCDE1234F" style="text-transform:uppercase"' : ''}${k === 'aadhaar_no' ? 'placeholder="12 digits" inputmode="numeric"' : ''}>`}</div>`).join('')}
       <div class="field"><label>PAN card copy / PAN कार्ड <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="pan_doc" accept="image/*,application/pdf">${e.pan_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="pan_doc_path">📄 Uploaded, view</button>' : ''}</div>
       <div class="field"><label>Aadhaar front / आधार पुढची बाजू <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="aadhaar_doc" accept="image/*,application/pdf">${e.aadhaar_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="aadhaar_doc_path">📄 Uploaded, view</button>' : ''}</div>
@@ -698,7 +700,7 @@
     f.elements.photo.addEventListener('change', async () => {
       const file = f.elements.photo.files[0]; if (!file) return;
       try { photoBlob = await squarePhoto(file); $('#epPhPrev', f).innerHTML = `<img alt="" src="${URL.createObjectURL(photoBlob)}">`; }
-      catch (e) { photoBlob = file; $('#epPhPrev', f).innerHTML = `<img alt="" src="${URL.createObjectURL(file)}">`; }
+      catch (e) { photoBlob = null; f.elements.photo.value = ''; $('#epPhPrev', f).innerHTML = '<span>👤</span>'; toast('हा फोटो वाचता आला नाही. दुसरा फोटो (JPG/PNG) निवडा.', 'err'); }
     });
     f.addEventListener('submit', ev => { ev.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
       const el = f.elements, row = { user_id: uid };
@@ -707,7 +709,7 @@
       if (row.full_name && !/\S\s+\S/.test(row.full_name)) return toast('पूर्ण नाव टाका: नाव आणि आडनाव', 'err');
       if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) return toast('Email ID बरोबर टाका', 'err');
       for (const k of ['mobile', 'alt_mobile', 'emergency_mobile']) if (row[k] && !/^\d{10}$/.test(row[k].replace(/\D/g, ''))) return toast('मोबाईल नंबर 10 अंकी टाका', 'err');
-      if (!photoBlob && f.elements.photo.files[0]) photoBlob = f.elements.photo.files[0];
+      if (!photoBlob && f.elements.photo.files[0]) { try { photoBlob = await squarePhoto(f.elements.photo.files[0]); } catch (e) { return toast('फोटो वाचता आला नाही. दुसरा फोटो (JPG/PNG) निवडा.', 'err'); } }
       if (photoBlob) {
         const path = `${uid}/photo-${Date.now()}.jpg`;
         const up = await S.sb.storage.from(DOC_BUCKET).upload(path, photoBlob, { contentType: 'image/jpeg', upsert: false });
@@ -715,9 +717,11 @@
         row.photo_path = path;
       }
       for (const [inp, col, tag] of [['pan_doc', 'pan_doc_path', 'pan'], ['aadhaar_doc', 'aadhaar_doc_path', 'aadhaar'], ['aadhaar_back', 'aadhaar_back_path', 'aadhaar-back']]) {
-        const file = el[inp].files && el[inp].files[0];
+        let file = el[inp].files && el[inp].files[0];
         if (!file) continue;
-        if (file.size > 5 * 1024 * 1024) return toast('File 5 MB पेक्षा मोठी आहे', 'err');
+        file = await compressImage(file);
+        if (uploadTypeError(file)) return toast(uploadTypeError(file), 'err');
+        if (file.size > 5 * 1024 * 1024) return toast('File 5 MB पेक्षा मोठी आहे. PDF छोटी करा किंवा फोटो टाका.', 'err');
         const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
         const path = `${uid}/${tag}-${Date.now()}.${ext}`;
         const up = await S.sb.storage.from(DOC_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
@@ -1330,19 +1334,31 @@
   // =====================================================================
   //  NEW EXPENSE
   // =====================================================================
+  // decode any phone photo (JPG, PNG, WEBP, iPhone HEIC where the browser can read it)
+  async function loadImg(file) {
+    try { return await createImageBitmap(file); } catch (_) { /* older phones: fall back to <img> */ }
+    return await new Promise((res, rej) => { const im = new Image(); const t = setTimeout(() => rej(new Error('image')), 10000);
+      im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); rej(new Error('image')); }; im.src = URL.createObjectURL(file); });
+  }
+  const OK_TYPES = /^(image\/(jpeg|png|webp)|application\/pdf)$/;
+  // phone photos are big (3-8 MB) and sometimes HEIC or without a type: turn them into a JPEG of at most 1800 px
   async function compressImage(file) {
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 900 * 1024) return file;
+    const okType = /^image\/(jpeg|png|webp)$/.test(file.type);
+    const isImg = /^image\//.test(file.type) || (!file.type && /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || ''));
+    if (!isImg || (okType && file.size < 900 * 1024)) return file;
     try {
-      const bmp = await createImageBitmap(file);
-      const scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+      const bmp = await loadImg(file);
+      const w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight;
+      const scale = Math.min(1, 1800 / Math.max(w, h));
       const cv = document.createElement('canvas');
-      cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+      cv.width = Math.round(w * scale); cv.height = Math.round(h * scale);
       cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
       const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
-      if (!blob || blob.size >= file.size) return file;
-      return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+      if (!blob || (okType && blob.size >= file.size)) return file;
+      return new File([blob], (file.name || 'photo').replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
     } catch (_) { return file; }
   }
+  const uploadTypeError = f => OK_TYPES.test(f.type) ? '' : 'हा फोटो/फाईल वाचता आली नाही. JPG, PNG किंवा PDF टाका (iPhone: Settings → Camera → Formats → Most Compatible).';
 
   function viewNewExpense() {
     setTitle('Add Expense / खर्च टाका', 'Submit an office expense with its bill');
@@ -1433,7 +1449,7 @@
       if (!list.length) return toast('Please add at least one item / किमान एक वस्तू टाका.', 'err');
       if (etype() === 'product' && !photo) return toast('Product photo is required for a product purchase / वस्तूचा फोटो टाका.', 'err');
       if (!file && !f.elements.nobill.checked) return toast('Please attach the bill, or tick “No bill available”.', 'err');
-      if (file && file.size > 10 * 1024 * 1024) return toast('File is larger than 10 MB', 'err');
+      if (file && file.type === 'application/pdf' && file.size > 10 * 1024 * 1024) return toast('PDF is larger than 10 MB', 'err');
       busy(f.querySelector('button[type=submit]'), async () => {
         let bill_path = null, bill_name = null;
         if (file) {
@@ -2156,7 +2172,7 @@
         <div class="field" data-ht="site"><label>Site / office name</label><input class="input" name="site_name" value="${esc(a ? a.site_name || '' : '')}" placeholder="e.g. Le Skylark site office" list="siteList"><datalist id="siteList">${[...new Set(S.assets.map(x => x.site_name).filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</datalist></div>
         ${a ? `<div class="field"><label>Status</label><select class="input" name="status">${['active', 'returned', 'lost', 'damaged'].map(s => `<option value="${s}" ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>` : ''}` : ''}
       ${a ? '' : `<div class="field full"><label>Photo / फोटो <span class="badge b-pending">Compulsory</span></label>
-        <label class="file-drop"><input type="file" name="photo" accept="image/*" capture="environment"><div class="big">📷 Take a photo of the item</div></label>
+        <label class="file-drop"><input type="file" name="photo" accept="image/*"><div class="big">📷 Take a photo or choose from gallery</div></label>
         <div class="file-preview" id="asPrev"></div></div>`}
       <div class="field full"><label>Note / टीप</label><input class="input" name="note" value="${esc(a ? a.note || '' : '')}"></div>
       <div class="form-actions"><button class="btn btn-gold" type="submit">${a ? 'Save' : 'Add asset / वस्तू जोडा'}</button></div>
