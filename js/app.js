@@ -141,6 +141,7 @@
     try { S.visitItems = S.attMissing ? [] : await fetchAll('visit_items', [['id', true]]); } catch (e4) { S.visitItems = []; }
     S.teamToday = [];
     if (!isAdmin() && !S.attMissing) { try { const { data, error } = await S.sb.rpc('team_today'); if (!error) S.teamToday = data || []; } catch (e3) { S.teamToday = []; } }
+    await loadPhotos();
     if (S.profiles[S.me.id]) S.me = S.profiles[S.me.id];
     updateBadges();
   }
@@ -638,13 +639,39 @@
     ['blood_group', 'Blood group / ब्लड ग्रुप', 'blood', true],
     ['pan_no', 'PAN number', 'text', true], ['aadhaar_no', 'Aadhaar number / आधार नंबर', 'text', true],
     ['emergency_name', 'Emergency contact name / इमर्जन्सी संपर्क नाव', 'text', true], ['emergency_relation', 'Relation / नातं', 'text', true],
-    ['emergency_mobile', 'Emergency contact number / इमर्जन्सी नंबर', 'tel', true]];
+    ['emergency_mobile', 'Emergency contact number / इमर्जन्सी नंबर', 'tel', true],
+    ['joining_date', 'Joining date / जॉइनिंग तारीख', 'date', true], ['address', 'Address / पत्ता', 'textarea', true]];
   async function openDoc(path) {
     const w = window.open('', '_blank');
     try { const { data, error } = await S.sb.storage.from(DOC_BUCKET).createSignedUrl(path, 300); if (error) throw error;
       if (w) w.location.href = data.signedUrl; else location.href = data.signedUrl; } catch (e) { if (w) w.close(); fail(e); }
   }
   const maskAadhaar = a => a ? 'XXXX XXXX ' + String(a).slice(-4) : '';
+  // passport photo: square, small (320 px), cut from the top-centre where the face usually is
+  function squarePhoto(file) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => {
+        const side = Math.min(img.width, img.height), sx = (img.width - side) / 2, sy = img.height > img.width ? Math.min((img.height - side) * 0.2, img.height - side) : 0;
+        const c = document.createElement('canvas'); c.width = c.height = 320;
+        c.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, 320, 320);
+        c.toBlob(b => b ? res(b) : rej(new Error('photo')), 'image/jpeg', 0.85);
+      };
+      img.onerror = rej; img.src = URL.createObjectURL(file);
+    });
+  }
+  async function loadPhotos() {
+    S.photoUrl = S.photoUrl || {};
+    const list = S.profileList.filter(p => p.photo_path && !(S.photoPath && S.photoPath[p.id] === p.photo_path));
+    if (!list.length) return;
+    try {
+      const { data } = await S.sb.storage.from(DOC_BUCKET).createSignedUrls(list.map(p => p.photo_path), 60 * 60 * 12);
+      S.photoPath = S.photoPath || {};
+      (data || []).forEach(x => { const p = list.find(y => y.photo_path === x.path); if (p && x.signedUrl) { S.photoUrl[p.id] = x.signedUrl; S.photoPath[p.id] = p.photo_path; } });
+    } catch (e) { /* initials are shown instead */ }
+  }
+  const avatarHTML = (uid, cls = '') => { const p = S.profiles[uid] || {}, u = S.photoUrl && S.photoUrl[uid];
+    return u ? `<span class="avatar ph ${cls}"><img alt="" src="${esc(u)}"></span>` : `<span class="avatar ${cls}">${esc(initials(realName(p) || p.email))}</span>`; };
 
   function viewProfile() {
     if (S.epMissing) { setTitle('My details / माझी माहिती'); $('#view').innerHTML = '<div class="card"><p class="muted">Run employee-profile.sql in Supabase first.</p></div>'; return; }
@@ -654,7 +681,10 @@
     const e = epOf(uid) || {};
     const val = k => e[k] === null || e[k] === undefined ? '' : esc(String(e[k]));
     return `<form class="form" id="epForm">
-      ${EP_FIELDS.map(([k, l, t, req]) => `<div class="field"><label>${esc(l)}${req ? ' <span class="badge b-pending">Compulsory</span>' : ''}</label>${t === 'blood' ? `<select class="input" name="${k}"><option value="">Select…</option>${['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => `<option ${e[k] === b ? 'selected' : ''}>${b}</option>`).join('')}</select>` : `<input class="input" type="${t}" name="${k}" value="${k === 'full_name' && !e[k] ? esc(realName(S.profiles[uid]) || '') : k === 'email' && !e[k] ? esc((S.profiles[uid] || {}).email || '') : val(k)}" ${k === 'full_name' ? 'placeholder="First and last name / नाव आणि आडनाव"' : ''}${t === 'tel' ? 'inputmode="numeric" maxlength="10" placeholder="10 digits"' : ''} ${k === 'pan_no' ? 'placeholder="ABCDE1234F" style="text-transform:uppercase"' : ''}${k === 'aadhaar_no' ? 'placeholder="12 digits" inputmode="numeric"' : ''}>`}</div>`).join('')}
+      <div class="field full ep-photo"><div class="ep-ph" id="epPhPrev">${S.photoUrl && S.photoUrl[uid] ? `<img alt="" src="${esc(S.photoUrl[uid])}">` : '<span>👤</span>'}</div>
+        <div><label>Passport size photo / पासपोर्ट फोटो <span class="badge b-pending">Compulsory</span></label>
+        <input class="input" type="file" name="photo" accept="image/*" capture="user"><div class="sub muted">फक्त चेहरा: समोर बघून, साध्या बॅकग्राउंडवर. फोटो चौकोनी कापला जाईल. हा फोटो टीमला दिसेल.</div></div></div>
+      ${EP_FIELDS.map(([k, l, t, req]) => `<div class="field${t === 'textarea' ? ' full' : ''}"><label>${esc(l)}${req ? ' <span class="badge b-pending">Compulsory</span>' : ''}</label>${t === 'textarea' ? `<textarea class="input" name="${k}" rows="3" placeholder="घर क्रमांक, रस्ता, एरिया, शहर, पिन कोड">${val(k)}</textarea>` : t === 'blood' ? `<select class="input" name="${k}"><option value="">Select…</option>${['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => `<option ${e[k] === b ? 'selected' : ''}>${b}</option>`).join('')}</select>` : `<input class="input" type="${t}" name="${k}" value="${k === 'full_name' && !e[k] ? esc(realName(S.profiles[uid]) || '') : k === 'email' && !e[k] ? esc((S.profiles[uid] || {}).email || '') : val(k)}" ${k === 'full_name' ? 'placeholder="First and last name / नाव आणि आडनाव"' : ''}${t === 'tel' ? 'inputmode="numeric" maxlength="10" placeholder="10 digits"' : ''} ${k === 'pan_no' ? 'placeholder="ABCDE1234F" style="text-transform:uppercase"' : ''}${k === 'aadhaar_no' ? 'placeholder="12 digits" inputmode="numeric"' : ''}>`}</div>`).join('')}
       <div class="field"><label>PAN card copy / PAN कार्ड <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="pan_doc" accept="image/*,application/pdf">${e.pan_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="pan_doc_path">📄 Uploaded, view</button>' : ''}</div>
       <div class="field"><label>Aadhaar front / आधार पुढची बाजू <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="aadhaar_doc" accept="image/*,application/pdf">${e.aadhaar_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="aadhaar_doc_path">📄 Uploaded, view</button>' : ''}</div>
       <div class="field"><label>Aadhaar back / आधार मागची बाजू <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="aadhaar_back" accept="image/*,application/pdf">${e.aadhaar_back_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="aadhaar_back_path">📄 Uploaded, view</button>' : '<div class="sub muted">दोन्ही बाजू एकाच PDF मध्ये असतील तर पुढच्या बाजूत टाका.</div>'}</div>
@@ -664,6 +694,12 @@
   function bindProfileForm(uid, done) {
     const f = $('#epForm'); if (!f) return;
     $$('[data-doc]', f).forEach(b => b.onclick = () => openDoc(epOf(uid)[b.dataset.doc]));
+    let photoBlob = null;
+    f.elements.photo.addEventListener('change', async () => {
+      const file = f.elements.photo.files[0]; if (!file) return;
+      try { photoBlob = await squarePhoto(file); $('#epPhPrev', f).innerHTML = `<img alt="" src="${URL.createObjectURL(photoBlob)}">`; }
+      catch (e) { photoBlob = file; $('#epPhPrev', f).innerHTML = `<img alt="" src="${URL.createObjectURL(file)}">`; }
+    });
     f.addEventListener('submit', ev => { ev.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
       const el = f.elements, row = { user_id: uid };
       EP_FIELDS.forEach(([k]) => { row[k] = el[k].value.trim() || null; });
@@ -671,6 +707,13 @@
       if (row.full_name && !/\S\s+\S/.test(row.full_name)) return toast('पूर्ण नाव टाका: नाव आणि आडनाव', 'err');
       if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) return toast('Email ID बरोबर टाका', 'err');
       for (const k of ['mobile', 'alt_mobile', 'emergency_mobile']) if (row[k] && !/^\d{10}$/.test(row[k].replace(/\D/g, ''))) return toast('मोबाईल नंबर 10 अंकी टाका', 'err');
+      if (!photoBlob && f.elements.photo.files[0]) photoBlob = f.elements.photo.files[0];
+      if (photoBlob) {
+        const path = `${uid}/photo-${Date.now()}.jpg`;
+        const up = await S.sb.storage.from(DOC_BUCKET).upload(path, photoBlob, { contentType: 'image/jpeg', upsert: false });
+        if (up.error) return fail(up.error);
+        row.photo_path = path;
+      }
       for (const [inp, col, tag] of [['pan_doc', 'pan_doc_path', 'pan'], ['aadhaar_doc', 'aadhaar_doc_path', 'aadhaar'], ['aadhaar_back', 'aadhaar_back_path', 'aadhaar-back']]) {
         const file = el[inp].files && el[inp].files[0];
         if (!file) continue;
@@ -718,7 +761,7 @@
     $('#view').innerHTML = `<div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'हजेरी, रजा, खर्च बंद', 'red')}</div>
       <div class="card"><div class="card-head"><h3>Employees / कर्मचारी</h3>${pend.length ? `<button class="btn btn-gold btn-sm" id="epRemindAll">🔔 Remind all pending (${pend.length})</button>` : ''}</div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile / Email</th><th>PAN</th><th>Aadhaar</th><th>Blood</th><th>Emergency contact</th><th>Status</th><th></th></tr></thead><tbody>
-      ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr><td><b>${esc(e.full_name || realName(p) || p.email)}</b>${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}</td>
+      ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr><td><div class="name-cell">${avatarHTML(p.id, 'sm')}<div><b>${esc(e.full_name || realName(p) || p.email)}</b>${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}${e.joining_date ? `<div class="sub">Joined ${esc(fmtDate(e.joining_date))}</div>` : ''}${e.address ? `<div class="sub" style="max-width:220px">${esc(e.address)}</div>` : ''}</div></div></td>
         <td>${esc(e.mobile || '—')}${e.alt_mobile ? `<div class="sub">${esc(e.alt_mobile)}</div>` : ''}${e.email ? `<div class="sub">${esc(e.email)}</div>` : ''}</td>
         <td>${esc(e.pan_no || '—')} ${e.pan_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.pan_doc_path)}">📄</button>` : ''}</td>
         <td>${esc(e.aadhaar_no ? String(e.aadhaar_no).replace(/(\d{4})(?=\d)/g, '$1 ') : '—')} ${e.aadhaar_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_doc_path)}" title="Front">📄</button>` : ''}${e.aadhaar_back_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_back_path)}" title="Back">📄</button>` : ''}</td>
@@ -819,7 +862,7 @@
           <div class="side-brand">${logoHTML()}<div><div class="name">${esc(C.BRAND)}</div><div class="tag">${esc(C.TAGLINE)}</div></div></div>
           <nav class="nav">${nav}</nav>
           <div class="userbox">
-            <div class="who"><div class="avatar">${esc(initials(realName(S.me) || S.me.email))}</div>
+            <div class="who">${avatarHTML(S.me.id)}
               <div><div class="uname">${esc(realName(S.me) || S.me.email)}</div><div class="urole">${esc(S.me.role)}</div></div></div>
             <div class="links"><button id="pwBtn">Password</button><button id="logoutBtn">Logout</button></div>
           </div>
@@ -886,6 +929,7 @@
     closeDrawer();
     $('#view').onclick = null;
     window.scrollTo(0, 0);
+    const ua = $('.userbox .avatar'); if (ua) ua.outerHTML = avatarHTML(S.me.id);
     if (needsProfile()) { setTitle('My details / माझी माहिती'); $('#view').innerHTML = ''; profileFirst(); return; }
     profileFirst();
     routes[key]();
@@ -940,7 +984,7 @@
     const rows = ppl.map(p => ({ p, r: admin ? attRow(p.id, d) : (S.teamToday || []).find(x => x.user_id === p.id) }));
     const inn = rows.filter(x => x.r && x.r.check_in), late = inn.filter(x => isLate(x.r)), off = rows.filter(x => x.r && !x.r.check_in && x.r.status !== 'present');
     const out = inn.filter(x => x.r.work_mode && x.r.work_mode !== 'office');
-    const chips = (list, cls) => list.length ? `<div class="nchips">${list.map(x => `<span class="nchip ${cls}">${esc(realName(x.p) || x.p.email)}${x.r && x.r.check_in ? ` · ${timeLabel(x.r.check_in)}` : ''}${x.r && x.r.check_in && x.r.work_mode && x.r.work_mode !== 'office' && x.r.place_name ? ` · ${esc(x.r.place_name)}` : ''}${x.r && x.r.att_photo_path ? ` <button class="nb-ph" data-attphoto="${esc(x.r.att_photo_path)}" title="Photo">📷</button>` : ''}</span>`).join('')}</div>` : '<span class="muted">—</span>';
+    const chips = (list, cls) => list.length ? `<div class="nchips">${list.map(x => `<span class="nchip ${cls}">${avatarHTML(x.p.id, 'xs')}${esc(realName(x.p) || x.p.email)}${x.r && x.r.check_in ? ` · ${timeLabel(x.r.check_in)}` : ''}${x.r && x.r.check_in && x.r.work_mode && x.r.work_mode !== 'office' && x.r.place_name ? ` · ${esc(x.r.place_name)}` : ''}${x.r && x.r.att_photo_path ? ` <button class="nb-ph" data-attphoto="${esc(x.r.att_photo_path)}" title="Photo">📷</button>` : ''}</span>`).join('')}</div>` : '<span class="muted">—</span>';
     const wOff = rows.filter(x => !(x.r && x.r.check_in) && isWeeklyOff(x.p.id, d) && (!x.r || x.r.status === 'present'));
     const absent = rows.filter(x => (!x.r || (x.r.status === 'absent' && !x.r.check_in)) && !wOff.includes(x));
     const leaveOnly = off.filter(x => x.r.status !== 'absent');
@@ -972,7 +1016,7 @@
       ${app('calendar', '📅', 'Calendar')}
       ${app(admin ? 'income' : 'salary', admin ? '💰' : '💵', admin ? 'Income' : 'Salary')}</div>`;
     const hero = `<div class="dash-hero">${logoHTML()}<div style="min-width:0"><div class="dh-hello">${hello}, ${esc(realName(S.me) || 'there')}</div>
-      <div class="dh-date">${esc(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }))} · Office 10:00–7:00</div></div></div>`;
+      <div class="dh-date">${esc(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }))} · Office 10:00–7:00</div></div><a class="dh-me" href="#profile" title="My details">${avatarHTML(S.me.id, 'lg')}</a></div>`;
     const pill = (n, label, href, tone) => `<a class="pill pill-${tone}" href="${href}"><b>${n}</b><span>${esc(label)}</span></a>`;
     if (admin) {
       const ppl = activePeople();
@@ -1780,7 +1824,7 @@
           const self = p.id === S.me.id;
           const cnt = S.expenses.filter(e => e.submitted_by === p.id).length;
           return `<tr data-id="${p.id}">
-            <td><input class="input" name="full_name" value="${esc(p.full_name)}" style="min-width:160px"></td>
+            <td><div class="name-cell">${avatarHTML(p.id, 'sm')}<input class="input" name="full_name" value="${esc(p.full_name)}" style="min-width:160px"></div></td>
             <td>${esc(p.email)}</td>
             <td><select class="input" name="role" ${self ? 'disabled' : ''}><option value="member" ${p.role === 'member' ? 'selected' : ''}>Member</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
             <td><label class="check"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${self ? 'disabled' : ''}> Active</label></td>
