@@ -544,8 +544,13 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
   .tabbar a.tab-round span { width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 26px;
     background: linear-gradient(135deg, #7c3aed, #ec4899); border: 4px solid #0d0b1f; box-shadow: 0 6px 16px rgba(124,58,237,.55); margin-bottom: 2px; }
   /* colours taken from the dashboard tiles: Check In = Expenses tile purple, Expenses = Attendance tile green */
-  .tabbar a.tab-exp span { background: linear-gradient(135deg, #10b981, #06b6d4); box-shadow: 0 6px 16px rgba(16,185,129,.45); width: 50px; height: 50px; font-size: 22px; }
-  .tabbar a.tab-exp { margin-top: -18px; }
+  /* square icons like the dashboard tiles */
+  .tabbar .tab-sq span { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 19px; }
+  .tabbar a.tab-exp span { background: linear-gradient(135deg, #10b981, #06b6d4); }
+  .tabbar a.tab-home span { background: linear-gradient(135deg, #6366f1, #06b6d4); }
+  .tabbar .tab-more span { background: linear-gradient(135deg, #f59e0b, #f97316); color: #fff; font-weight: 700; }
+  .tabbar a.tab-not span { background: linear-gradient(135deg, #f43f5e, #f59e0b); }
+  .tabbar a.tab-sq.active span { box-shadow: 0 0 0 2px var(--gold-light); }
   .tabbar a.tab-in span { width: 62px; height: 62px; font-size: 27px; }
   .tabbar a.tab-round.active { color: var(--gold-light); }
   .tabbar a.tab-round.active span { box-shadow: 0 0 0 3px var(--gold-light), 0 6px 16px rgba(124,58,237,.55); }

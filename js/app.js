@@ -918,11 +918,11 @@
           <section class="view" id="view"></section>
         </main>
         <nav class="tabbar" id="tabbar">
-          <a href="#dashboard" data-t="dashboard"><span>🏠</span>Home</a>
-          <a href="#${isAdmin() ? 'expenses' : 'new-expense'}" data-t="${isAdmin() ? 'expenses' : 'new-expense'}" class="tab-round tab-exp"><span>🧾</span>खर्च</a>
+          <a href="#dashboard" data-t="dashboard" class="tab-sq tab-home"><span>🏠</span>Home</a>
+          <a href="#${isAdmin() ? 'expenses' : 'new-expense'}" data-t="${isAdmin() ? 'expenses' : 'new-expense'}" class="tab-sq tab-exp"><span>🧾</span>खर्च</a>
           <a href="#attendance" data-t="attendance" class="tab-round tab-in"><span>🕘</span>Check In</a>
-          <a href="#work" data-t="work"><span>📋</span>कामं</a>
-          <button type="button" id="tabMenu"><span>☰</span>More</button>
+          <a href="#notices" data-t="notices" class="tab-sq tab-not"><span>📢</span>Notices</a>
+          <button type="button" id="tabMenu" class="tab-sq tab-more"><span>☰</span>More</button>
         </nav>
       </div>`;
     fixLogos();
