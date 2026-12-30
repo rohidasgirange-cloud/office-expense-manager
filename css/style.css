@@ -310,8 +310,24 @@ tfoot td { font-weight: 700; background: #FFF9EC; border-top: 2px solid var(--li
 .att-today { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
 .att-date { font-family: var(--serif); font-size: 20px; color: var(--brown-800); }
 .att-state { margin-top: 4px; font-size: 15px; }
+.seg-col label { flex-basis: 100%; }
+.att-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.att-log { flex-basis: 100%; border-top: 1px solid var(--line); padding-top: 8px; }
+.form .notice { grid-column: 1 / -1; }
+.ci-preview img { width: 100%; border-radius: 10px; margin-top: 10px; }
 .att-big { font-size: 17px; padding: 14px 26px; border-radius: 14px; }
 .att-strip { margin-bottom: 16px; }
+
+/* ---------- two options + item list ---------- */
+.home-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+.home-tile { display: flex; flex-direction: column; gap: 4px; padding: 18px; border-radius: 16px; text-decoration: none; color: #fff;
+  background: linear-gradient(140deg, var(--brown-800), var(--brown-600)); box-shadow: var(--shadow); }
+.home-tile:nth-child(2) { background: linear-gradient(140deg, #8a6a1f, var(--gold)); }
+.home-tile b { font-size: 19px; } .home-tile span:last-child { font-size: 13px; opacity: .9; } .ht-ic { font-size: 28px; }
+.seg { display: flex; flex-wrap: wrap; gap: 10px; }
+.seg label { flex: 1 1 220px; display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 12px; cursor: pointer; background: #fff; }
+.seg label:has(input:checked) { border-color: var(--gold); background: var(--gold-soft); font-weight: 600; }
+.item-row { display: grid; grid-template-columns: minmax(0,1fr) 70px 110px auto; gap: 8px; margin-bottom: 8px; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1000px) {
@@ -336,7 +352,10 @@ tfoot td { font-weight: 700; background: #FFF9EC; border-top: 2px solid var(--li
   .approval-list { grid-template-columns: 1fr; }
   .topbar .right .btn span.t { display: none; }
   .att-big { width: 100%; }
+  .home-tiles { gap: 10px; } .home-tile { padding: 14px; } .home-tile b { font-size: 16px; }
+  .item-row { grid-template-columns: minmax(0,1fr) 56px 90px auto; }
 }
 @media (max-width: 420px) {
   .kpis { grid-template-columns: 1fr; }
 }
+[hidden] { display: none !important; }
