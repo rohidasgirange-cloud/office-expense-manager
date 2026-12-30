@@ -919,7 +919,7 @@
         </main>
         <nav class="tabbar" id="tabbar">
           <a href="#dashboard" data-t="dashboard" class="tab-sq tab-home"><span>🏠</span>Home</a>
-          <a href="#${isAdmin() ? 'expenses' : 'new-expense'}" data-t="${isAdmin() ? 'expenses' : 'new-expense'}" class="tab-sq tab-exp"><span>🧾</span>Expenses</a>
+          <a href="#${isAdmin() ? 'expenses' : 'new-expense'}" data-t="${isAdmin() ? 'expenses' : 'new-expense'}" class="tab-sq tab-exp"><span>💵</span>Expenses</a>
           <a href="#attendance" data-t="attendance" class="tab-round tab-in"><span>🕘</span>Check In</a>
           <a href="#notices" data-t="notices" class="tab-sq tab-not"><span>📢</span>Notices</a>
           <button type="button" id="tabMenu" class="tab-sq tab-more"><span>☰</span>More</button>
@@ -1075,7 +1075,7 @@
     const openSt = S.stationery.filter(r => r.status === 'requested');
     const app = (href, ic, label, n = 0) => `<a class="app-ic" href="#${href}"><span class="ai">${ic}${n ? `<i>${n}</i>` : ''}</span><b>${label}</b></a>`;
     const tiles = `<div class="app-grid">
-      ${app(admin ? 'expenses' : 'new-expense', '🧾', 'Expenses')}
+      ${app(admin ? 'expenses' : 'new-expense', '💵', 'Expenses')}
       ${app('attendance', '🕘', 'Attendance')}
       ${app('stationery', '✏️', 'Stationery', isPurchaser() ? openSt.length : 0)}
       ${app('assets', '💼', 'Assets')}
