@@ -594,3 +594,9 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
   .nav a { padding: 9px 12px; }
   .userbox { flex: none; padding: 10px 14px 12px; }
 }
+.ep-row { cursor: pointer; } .ep-row:hover { background: #f6f4ff; } .ep-link { color: #5b21b6; text-decoration: underline; text-underline-offset: 3px; }
+.ep-view-top { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
+.ep-view-top h3 { margin: 0; }
+.ep-view-ph { width: 96px; height: 96px; border-radius: 12px; object-fit: cover; flex: none; border: 2px solid #ddd6fe; }
+.ep-view-ph.none { display: grid; place-items: center; font-size: 42px; background: #f1efff; }
+.ep-docs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0; }

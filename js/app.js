@@ -755,36 +755,64 @@
   function myProfile(uid) {
     setTitle('My details / माझी माहिती', 'फक्त तुम्ही आणि Admin पाहू शकता');
     $('#view').innerHTML = `${epDone(uid) ? '<div class="notice att-strip">✔ तुमची माहिती पूर्ण आहे.</div>' : '<div class="notice att-strip" style="border-color:#f59e0b">⚠ ही माहिती पूर्ण केल्याशिवाय हजेरी लागणार नाही, आणि रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.</div>'}
-      <div class="card" style="max-width:820px"><div class="card-head"><h3>माझी माहिती</h3></div>${profileFormHTML(uid)}</div>`;
+      <div class="card" style="max-width:820px"><div class="card-head"><h3>माझी माहिती</h3>${epOf(uid) ? '<button class="btn btn-ghost btn-sm" id="myEpView2">👁 भरलेली माहिती आणि कागदपत्रं पाहा</button>' : ''}</div>${profileFormHTML(uid)}</div>`;
     bindProfileForm(uid);
+    const v2 = $('#myEpView2'); if (v2) v2.onclick = () => epViewModal(uid);
+  }
+  function epEditModal(uid) {
+    modal(`${personName(uid)} · माहिती भरा / बदला`, profileFormHTML(uid), (w, close) => bindProfileForm(uid, () => { close(); route(); }));
+  }
+  // full details of one person with their photo and documents (Admin, or the person themselves)
+  function epViewModal(uid) {
+    const e = epOf(uid) || {}, p = S.profiles[uid] || {};
+    const row = (l, v) => `<dt>${esc(l)}</dt><dd>${v ? esc(v) : '<span class="muted">—</span>'}</dd>`;
+    const doc = (col, label) => e[col] ? `<button class="btn btn-ghost btn-sm" type="button" data-vdoc="${esc(e[col])}">📄 ${esc(label)}</button>` : `<span class="badge b-rejected">${esc(label)} नाही</span>`;
+    modal(`${e.full_name || realName(p) || p.email} · माहिती`, `
+      <div class="ep-view">
+        <div class="ep-view-top">${S.photoUrl && S.photoUrl[uid] ? `<img class="ep-view-ph" alt="" src="${esc(S.photoUrl[uid])}">` : `<div class="ep-view-ph none">👤</div>`}
+          <div><h3>${esc(e.full_name || realName(p) || p.email)}</h3><div class="sub muted">${esc(p.email || '')} · ${esc(p.role || '')}</div>
+          <div style="margin-top:6px">${epDone(uid) ? '<span class="badge b-paid">माहिती पूर्ण ✔</span>' : '<span class="badge b-rejected">माहिती अपूर्ण</span>'}</div></div></div>
+        <dl class="detail-grid">
+          ${row('जन्मतारीख / DOB', e.dob ? fmtDate(e.dob) : '')}${row('मोबाईल', e.mobile)}${row('दुसरा मोबाईल', e.alt_mobile)}${row('ईमेल', e.email)}
+          ${row('ब्लड ग्रुप', e.blood_group)}${row('PAN', e.pan_no)}${row('आधार', e.aadhaar_no ? String(e.aadhaar_no).replace(/(\d{4})(?=\d)/g, '$1 ') : '')}
+          ${row('जॉइनिंग तारीख', e.joining_date ? fmtDate(e.joining_date) : '')}${row('पत्ता', e.address)}
+          ${row('इमर्जन्सी संपर्क', e.emergency_name ? `${e.emergency_name} (${e.emergency_relation || ''}) · ${e.emergency_mobile || ''}` : '')}
+        </dl>
+        <div class="ep-docs"><b>कागदपत्रं:</b> ${doc('pan_doc_path', 'PAN')} ${doc('aadhaar_doc_path', 'आधार पुढची बाजू')} ${doc('aadhaar_back_path', 'आधार मागची बाजू')} ${doc('photo_path', 'फोटो')}</div>
+        <div class="form-actions"><button class="btn btn-ghost" type="button" data-close>Close</button><button class="btn btn-gold" type="button" data-vedit>✍️ माहिती बदला</button></div>
+      </div>`, (w, close) => {
+      $$('[data-vdoc]', w).forEach(b => b.onclick = () => openDoc(b.dataset.vdoc));
+      $('[data-vedit]', w).onclick = () => { close(); epEditModal(uid); };
+    });
   }
   function adminProfiles() {
     setTitle('Team details / कर्मचारी माहिती', 'कोणी माहिती पूर्ण केली ते पाहा · आठवण पाठवा');
-    const ppl = activePeople().filter(p => p.role !== 'admin');
+    const ppl = activePeople();
     const pend = ppl.filter(p => !epDone(p.id));
-    $('#view').innerHTML = `<div class="card my-ep"><div><b>माझी स्वतःची माहिती</b><div class="sub muted">${epDone(S.me.id) ? '✔ तुमची माहिती पूर्ण आहे' : 'तुमची माहिती, फोटो, PAN आणि आधार अजून भरायचे आहेत'}</div></div><button class="btn btn-gold" id="myEpBtn">✍️ माझी माहिती भरा</button></div>
+    $('#view').innerHTML = `<div class="card my-ep"><div><b>माझी स्वतःची माहिती</b><div class="sub muted">${epDone(S.me.id) ? '✔ तुमची माहिती पूर्ण आहे' : 'तुमची माहिती, फोटो, PAN आणि आधार अजून भरायचे आहेत'}</div></div><div class="actions">${epOf(S.me.id) ? '<button class="btn btn-ghost" id="myEpView">👁 माझी माहिती पाहा</button>' : ''}<button class="btn btn-gold" id="myEpBtn">✍️ माझी माहिती भरा</button></div></div>
       <div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'हजेरी, रजा, खर्च बंद', 'red')}</div>
       <div class="card"><div class="card-head"><h3>Employees / कर्मचारी</h3>${pend.length ? `<button class="btn btn-gold btn-sm" id="epRemindAll">🔔 Remind all pending (${pend.length})</button>` : ''}</div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile / Email</th><th>PAN</th><th>Aadhaar</th><th>Blood</th><th>Emergency contact</th><th>Status</th><th></th></tr></thead><tbody>
-      ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr><td><div class="name-cell">${avatarHTML(p.id, 'sm')}<div><b>${esc(e.full_name || realName(p) || p.email)}</b>${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}${e.joining_date ? `<div class="sub">Joined ${esc(fmtDate(e.joining_date))}</div>` : ''}${e.address ? `<div class="sub" style="max-width:220px">${esc(e.address)}</div>` : ''}</div></div></td>
+      ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr class="ep-row" data-epview="${p.id}"><td><div class="name-cell">${avatarHTML(p.id, 'sm')}<div><b class="ep-link">${esc(e.full_name || realName(p) || p.email)}</b>${p.role === 'admin' ? ' <span class="badge b-type">Admin</span>' : ''}${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}${e.joining_date ? `<div class="sub">Joined ${esc(fmtDate(e.joining_date))}</div>` : ''}${e.address ? `<div class="sub" style="max-width:220px">${esc(e.address)}</div>` : ''}</div></div></td>
         <td>${esc(e.mobile || '—')}${e.alt_mobile ? `<div class="sub">${esc(e.alt_mobile)}</div>` : ''}${e.email ? `<div class="sub">${esc(e.email)}</div>` : ''}</td>
         <td>${esc(e.pan_no || '—')} ${e.pan_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.pan_doc_path)}">📄</button>` : ''}</td>
         <td>${esc(e.aadhaar_no ? String(e.aadhaar_no).replace(/(\d{4})(?=\d)/g, '$1 ') : '—')} ${e.aadhaar_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_doc_path)}" title="Front">📄</button>` : ''}${e.aadhaar_back_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_back_path)}" title="Back">📄</button>` : ''}</td>
         <td>${esc(e.blood_group || '—')}</td>
         <td>${e.emergency_name ? `${esc(e.emergency_name)} (${esc(e.emergency_relation || '')})<div class="sub">${esc(e.emergency_mobile || '')}</div>` : '—'}</td>
         <td>${epDone(p.id) ? '<span class="badge b-paid">Complete</span>' : '<span class="badge b-rejected">Pending</span>'}</td>
-        <td>${epDone(p.id) ? '' : `<button class="btn btn-ghost btn-sm" data-epremind="${p.id}">🔔 Remind</button> `}<button class="btn btn-dark btn-sm" data-epedit="${p.id}">Open</button></td></tr>`; }).join('') || emptyRow(8, 'No employees')}</tbody></table></div></div>`;
+        <td>${epDone(p.id) ? '' : `<button class="btn btn-ghost btn-sm" data-epremind="${p.id}">🔔 Remind</button> `}<button class="btn btn-dark btn-sm" data-epview="${p.id}">Open</button></td></tr>`; }).join('') || emptyRow(8, 'No employees')}</tbody></table></div></div>`;
     const remind = async (ids, btn) => busy(btn, async () => {
       const { data, error } = await S.sb.rpc('profile_remind', { p_users: ids });
       if (error) return fail(error);
       toast(`${data || ids.length} जणांना आठवण पाठवली 🔔`, 'ok');
     });
     const ra = $('#epRemindAll'); if (ra) ra.onclick = () => remind(pend.map(p => p.id), ra);
-    $('#myEpBtn').onclick = () => modal('माझी माहिती', profileFormHTML(S.me.id), (w, close) => bindProfileForm(S.me.id, () => { close(); route(); }));
+    $('#myEpBtn').onclick = () => epEditModal(S.me.id);
+    const mv = $('#myEpView'); if (mv) mv.onclick = () => epViewModal(S.me.id);
     $('#view').onclick = e => {
       const r = e.target.closest('[data-epremind]'); if (r) return remind([r.dataset.epremind], r);
       const d = e.target.closest('[data-epdoc]'); if (d) return openDoc(d.dataset.epdoc);
-      const o = e.target.closest('[data-epedit]'); if (o) modal(`${personName(o.dataset.epedit)} · माहिती`, profileFormHTML(o.dataset.epedit), (w, close) => bindProfileForm(o.dataset.epedit, () => { close(); route(); }));
+      const o = e.target.closest('[data-epview]'); if (o) epViewModal(o.dataset.epview);
     };
   }
 
