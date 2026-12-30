@@ -37,7 +37,7 @@ window.APP_CONFIG = {
 
   // Photos & bills on Google Drive: paste the Apps Script Web app URL here
   // (see drive-photos.gs). Empty = keep using Supabase storage.
-  DRIVE_UPLOAD_URL: "",
+  DRIVE_UPLOAD_URL: "https://script.google.com/macros/s/AKfycbylUr6gROFVu2Ncg1EL48StRTed7v44WoqfT4IrPNrPJxlamaRlmV4pbxoa9oQ35Spr/exec",
 
   // Attendance / हजेरी
   ATTENDANCE: {
