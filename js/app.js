@@ -743,7 +743,7 @@
     if (old) return true;
     const w = document.createElement('div');
     w.id = 'epFull'; w.className = 'ep-full';
-    w.innerHTML = `<div class="ep-full-in"><div class="ep-full-head">${logoHTML()}<div><h2>Welcome to ${esc(C.BRAND)} 👋</h2>
+    w.innerHTML = `<div class="ep-full-in"><div class="ep-full-head">${logoHTML()}<div><h2>Welcome to ${esc(C.APP_NAME || C.BRAND)} 👋</h2>
       <p>ॲप वापरायच्या आधी तुमची माहिती भरा. सगळी माहिती compulsory आहे. ती फक्त तुम्हाला आणि Admin ला दिसते.</p></div></div>
       <div class="card">${profileFormHTML(S.me.id)}</div>
       <div class="ep-full-foot"><button class="btn btn-ghost btn-sm" type="button" id="epLogout">Logout</button></div></div>`;
@@ -893,7 +893,7 @@
     $('#root').innerHTML = `
       <div class="app" id="app">
         <aside class="sidebar">
-          <div class="side-brand">${logoHTML()}<div><div class="name">${esc(C.BRAND)}</div><div class="tag">${esc(C.TAGLINE)}</div></div></div>
+          <div class="side-brand">${logoHTML()}<div><div class="name">${esc(C.APP_NAME || C.BRAND)}</div><div class="tag">${esc(C.BRAND)}</div></div></div>
           <nav class="nav">${nav}</nav>
           <div class="userbox">
             <div class="who">${avatarHTML(S.me.id)}
@@ -950,7 +950,7 @@
     el.textContent = n; el.hidden = !n;
   }
 
-  function setTitle(t, sub = '') { $('#pageTitle').textContent = t; $('#pageSub').textContent = sub; document.title = `${t} · ${C.BRAND}`; }
+  function setTitle(t, sub = '') { $('#pageTitle').textContent = t; $('#pageSub').textContent = sub; document.title = `${t} · ${C.APP_NAME || C.BRAND}`; }
 
   function route() {
     if (!S.me || !$('#view')) return;

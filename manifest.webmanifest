@@ -1,6 +1,6 @@
 {
-  "name": "SO Team – Second Opnion",
-  "short_name": "SO Team",
+  "name": "SO Team Management – Second Opnion",
+  "short_name": "SO Team Management",
   "description": "Second Opnion team app: attendance, expenses, leave, salary, notices",
   "start_url": "./#dashboard",
   "scope": "./",

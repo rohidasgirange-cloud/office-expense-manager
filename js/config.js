@@ -8,7 +8,7 @@ window.APP_CONFIG = {
   SUPABASE_ANON_KEY: "sb_publishable_SCJfAFuWDA2ZeaqfuBmEZg_fo3MmOl8",
 
   BRAND: "Second Opnion",
-  APP_NAME: "SO Team",
+  APP_NAME: "SO Team Management",
   APP_SUB: "खर्च · हजेरी · स्टेशनरी · कंपनी वस्तू",
   TAGLINE: "One Stop for Property Solution",
 
