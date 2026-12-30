@@ -490,3 +490,5 @@ table.mini td { padding: 5px 4px; border-bottom: 1px solid #f0edf8; }
 .nb-item.imp b { color: #b91c1c; }
 .nb-item.off { opacity: .55; }
 .nb-body { white-space: pre-wrap; margin: 4px 0; font-size: 14px; }
+.gate { border: 2px solid #f59e0b; background: linear-gradient(135deg, #fffbeb, #fff); }
+.gate h3 { margin-top: 0; color: #b45309; }

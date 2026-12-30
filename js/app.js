@@ -44,7 +44,7 @@
   };
   const icon = k => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON[k]}</svg>`;
 
-  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false, stationery: [], assets: [], leaves: [], notes: [], empSal: [], slips: [], salSettings: null, notices: [], noticeReads: [], statMissing: false, stationeryDraft: null };
+  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false, stationery: [], assets: [], leaves: [], notes: [], empSal: [], slips: [], salSettings: null, notices: [], noticeReads: [], empProfiles: [], statMissing: false, stationeryDraft: null };
   const isAdmin = () => !!(S.me && S.me.role === 'admin' && S.me.active);
   const personName = id => (S.profiles[id] && (S.profiles[id].full_name || S.profiles[id].email)) || '—';
 
@@ -134,6 +134,8 @@
       const [nb, nr] = await Promise.all([fetchAll('notices', [['id', false]]), fetchAll('notice_reads', [['notice_id', false]])]);
       S.notices = nb; S.noticeReads = nr; S.nbMissing = false;
     } catch (err) { S.notices = []; S.noticeReads = []; S.nbMissing = true; console.warn('notice board not ready', err); }
+    try { S.empProfiles = await fetchAll('employee_profiles', [['user_id', true]]); S.epMissing = false; }
+    catch (err) { S.empProfiles = []; S.epMissing = true; console.warn('employee profile not ready', err); }
     if (S.profiles[S.me.id]) S.me = S.profiles[S.me.id];
     updateBadges();
   }
@@ -551,6 +553,111 @@
     };
   }
 
+
+  // =====================================================================
+  //  MY DETAILS / माझी माहिती: compulsory before leave, expenses, stationery
+  //  Only that person and Admin see it. Documents go to a private bucket.
+  // =====================================================================
+  const DOC_BUCKET = 'employee-docs';
+  const epOf = uid => S.empProfiles.find(x => x.user_id === uid) || null;
+  const epDone = uid => !!(epOf(uid) && epOf(uid).completed_at);
+  const needsProfile = () => !!(S.me && !isAdmin() && !S.epMissing && !epDone(S.me.id));
+  const GATE_HTML = `<div class="card gate"><h3>⚠ आधी "माझी माहिती" पूर्ण करा</h3>
+    <p>तुमची माहिती, PAN आणि आधार अपलोड आणि इमर्जन्सी संपर्क भरल्याशिवाय रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.</p>
+    <a class="btn btn-gold" href="#profile">माझी माहिती भरा →</a></div>`;
+  function applyGate(key) {
+    if (!needsProfile()) return;
+    if (key === 'new-expense') { $('#view').innerHTML = GATE_HTML; return; }
+    ['#lvForm', '#stForm'].forEach(sel => { const f = $(sel); if (f) f.outerHTML = GATE_HTML; });
+    if (key === 'dashboard') $('#view').insertAdjacentHTML('afterbegin', GATE_HTML);
+  }
+  const EP_FIELDS = [
+    ['full_name', 'Full name / पूर्ण नाव', 'text', true], ['dob', 'Date of birth / जन्मतारीख', 'date', true],
+    ['mobile', 'Mobile / मोबाईल', 'tel', true], ['alt_mobile', 'Alternate mobile / दुसरा मोबाईल', 'tel', false],
+    ['blood_group', 'Blood group / ब्लड ग्रुप', 'blood', true],
+    ['pan_no', 'PAN number', 'text', true], ['aadhaar_no', 'Aadhaar number / आधार नंबर', 'text', true],
+    ['emergency_name', 'Emergency contact name / इमर्जन्सी संपर्क नाव', 'text', true], ['emergency_relation', 'Relation / नातं', 'text', true],
+    ['emergency_mobile', 'Emergency contact number / इमर्जन्सी नंबर', 'tel', true]];
+  async function openDoc(path) {
+    const w = window.open('', '_blank');
+    try { const { data, error } = await S.sb.storage.from(DOC_BUCKET).createSignedUrl(path, 300); if (error) throw error;
+      if (w) w.location.href = data.signedUrl; else location.href = data.signedUrl; } catch (e) { if (w) w.close(); fail(e); }
+  }
+  const maskAadhaar = a => a ? 'XXXX XXXX ' + String(a).slice(-4) : '';
+
+  function viewProfile() {
+    if (S.epMissing) { setTitle('My details / माझी माहिती'); $('#view').innerHTML = '<div class="card"><p class="muted">Run employee-profile.sql in Supabase first.</p></div>'; return; }
+    return isAdmin() ? adminProfiles() : myProfile(S.me.id);
+  }
+  function profileFormHTML(uid) {
+    const e = epOf(uid) || {};
+    const val = k => e[k] === null || e[k] === undefined ? '' : esc(String(e[k]));
+    return `<form class="form" id="epForm">
+      ${EP_FIELDS.map(([k, l, t, req]) => `<div class="field"><label>${esc(l)}${req ? ' <span class="badge b-pending">Compulsory</span>' : ''}</label>${t === 'blood' ? `<select class="input" name="${k}"><option value="">Select…</option>${['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => `<option ${e[k] === b ? 'selected' : ''}>${b}</option>`).join('')}</select>` : `<input class="input" type="${t}" name="${k}" value="${k === 'full_name' && !e[k] ? esc(personName(uid)) : val(k)}" ${k === 'pan_no' ? 'placeholder="ABCDE1234F" style="text-transform:uppercase"' : ''}${k === 'aadhaar_no' ? 'placeholder="12 digits" inputmode="numeric"' : ''}>`}</div>`).join('')}
+      <div class="field"><label>PAN card copy / PAN कार्ड <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="pan_doc" accept="image/*,application/pdf">${e.pan_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="pan_doc_path">📄 Uploaded, view</button>' : ''}</div>
+      <div class="field"><label>Aadhaar card copy / आधार कार्ड <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="aadhaar_doc" accept="image/*,application/pdf">${e.aadhaar_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="aadhaar_doc_path">📄 Uploaded, view</button>' : ''}</div>
+      <div class="field full muted" style="font-size:12.5px">ही माहिती फक्त तुम्हाला आणि Admin ला दिसते. कागदपत्रं खाजगी ठिकाणी ठेवली जातात.</div>
+      <div class="form-actions"><button class="btn btn-gold" type="submit">Save / सेव्ह करा</button></div></form>`;
+  }
+  function bindProfileForm(uid, done) {
+    const f = $('#epForm'); if (!f) return;
+    $$('[data-doc]', f).forEach(b => b.onclick = () => openDoc(epOf(uid)[b.dataset.doc]));
+    f.addEventListener('submit', ev => { ev.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
+      const el = f.elements, row = { user_id: uid };
+      EP_FIELDS.forEach(([k]) => { row[k] = el[k].value.trim() || null; });
+      if (row.pan_no) row.pan_no = row.pan_no.toUpperCase();
+      for (const [inp, col, tag] of [['pan_doc', 'pan_doc_path', 'pan'], ['aadhaar_doc', 'aadhaar_doc_path', 'aadhaar']]) {
+        const file = el[inp].files && el[inp].files[0];
+        if (!file) continue;
+        if (file.size > 5 * 1024 * 1024) return toast('File 5 MB पेक्षा मोठी आहे', 'err');
+        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const path = `${uid}/${tag}-${Date.now()}.${ext}`;
+        const up = await S.sb.storage.from(DOC_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+        if (up.error) return fail(up.error);
+        row[col] = path;
+      }
+      const ex = epOf(uid);
+      const { error } = ex ? await S.sb.from('employee_profiles').update(row).eq('user_id', uid) : await S.sb.from('employee_profiles').insert(row);
+      if (error) return fail(error);
+      await loadData();
+      toast(epDone(uid) ? 'माहिती पूर्ण ✔ आता सगळं वापरता येईल' : 'सेव्ह झालं. Compulsory माहिती अजून बाकी आहे.', epDone(uid) ? 'ok' : 'err');
+      done ? done() : route();
+    }); });
+  }
+  function myProfile(uid) {
+    setTitle('My details / माझी माहिती', 'फक्त तुम्ही आणि Admin पाहू शकता');
+    $('#view').innerHTML = `${epDone(uid) ? '<div class="notice att-strip">✔ तुमची माहिती पूर्ण आहे.</div>' : '<div class="notice att-strip" style="border-color:#f59e0b">⚠ ही माहिती पूर्ण केल्याशिवाय रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.</div>'}
+      <div class="card" style="max-width:820px"><div class="card-head"><h3>माझी माहिती</h3></div>${profileFormHTML(uid)}</div>`;
+    bindProfileForm(uid);
+  }
+  function adminProfiles() {
+    setTitle('Team details / कर्मचारी माहिती', 'कोणी माहिती पूर्ण केली ते पाहा · आठवण पाठवा');
+    const ppl = activePeople().filter(p => p.role !== 'admin');
+    const pend = ppl.filter(p => !epDone(p.id));
+    $('#view').innerHTML = `<div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'रजा, खर्च बंद', 'red')}</div>
+      <div class="card"><div class="card-head"><h3>Employees / कर्मचारी</h3>${pend.length ? `<button class="btn btn-gold btn-sm" id="epRemindAll">🔔 Remind all pending (${pend.length})</button>` : ''}</div>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile</th><th>PAN</th><th>Aadhaar</th><th>Blood</th><th>Emergency contact</th><th>Status</th><th></th></tr></thead><tbody>
+      ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr><td><b>${esc(e.full_name || p.full_name || p.email)}</b>${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}</td>
+        <td>${esc(e.mobile || '—')}${e.alt_mobile ? `<div class="sub">${esc(e.alt_mobile)}</div>` : ''}</td>
+        <td>${esc(e.pan_no || '—')} ${e.pan_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.pan_doc_path)}">📄</button>` : ''}</td>
+        <td>${esc(maskAadhaar(e.aadhaar_no) || '—')} ${e.aadhaar_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_doc_path)}">📄</button>` : ''}</td>
+        <td>${esc(e.blood_group || '—')}</td>
+        <td>${e.emergency_name ? `${esc(e.emergency_name)} (${esc(e.emergency_relation || '')})<div class="sub">${esc(e.emergency_mobile || '')}</div>` : '—'}</td>
+        <td>${epDone(p.id) ? '<span class="badge b-paid">Complete</span>' : '<span class="badge b-rejected">Pending</span>'}</td>
+        <td>${epDone(p.id) ? '' : `<button class="btn btn-ghost btn-sm" data-epremind="${p.id}">🔔 Remind</button> `}<button class="btn btn-dark btn-sm" data-epedit="${p.id}">Open</button></td></tr>`; }).join('') || emptyRow(8, 'No employees')}</tbody></table></div></div>`;
+    const remind = async (ids, btn) => busy(btn, async () => {
+      const { data, error } = await S.sb.rpc('profile_remind', { p_users: ids });
+      if (error) return fail(error);
+      toast(`${data || ids.length} जणांना आठवण पाठवली 🔔`, 'ok');
+    });
+    const ra = $('#epRemindAll'); if (ra) ra.onclick = () => remind(pend.map(p => p.id), ra);
+    $('#view').onclick = e => {
+      const r = e.target.closest('[data-epremind]'); if (r) return remind([r.dataset.epremind], r);
+      const d = e.target.closest('[data-epdoc]'); if (d) return openDoc(d.dataset.epdoc);
+      const o = e.target.closest('[data-epedit]'); if (o) modal(`${personName(o.dataset.epedit)} · माहिती`, profileFormHTML(o.dataset.epedit), (w, close) => bindProfileForm(o.dataset.epedit, () => { close(); route(); }));
+    };
+  }
+
   // ---------- shell ----------
   function navItems() {
     if (isAdmin()) return [
@@ -562,6 +669,7 @@
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'Salary / पगार', 'income'],
+      ['profile', 'Team details / कर्मचारी माहिती', 'team'],
       ['Office Expenses', null],
       ['income', 'Income / उत्पन्न', 'income'],
       ['approvals', 'Approvals / मंजुरी', 'check', 'approvals'],
@@ -578,6 +686,7 @@
       ['attendance', 'Attendance / हजेरी', 'clock'],
       ['stationery', 'Stationery / स्टेशनरी', 'list'],
       ['assets', 'Company Assets / वस्तू', 'team'],
+      ['profile', 'My details / माझी माहिती', 'team'],
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'My Salary / माझा पगार', 'income'],
@@ -649,7 +758,7 @@
   function route() {
     if (!S.me || !$('#view')) return;
     const h = (location.hash || '#dashboard').slice(1);
-    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, calendar: viewCalendar, notices: viewNotices, 'new-expense': viewNewExpense, expenses: viewExpenses };
+    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, calendar: viewCalendar, notices: viewNotices, profile: viewProfile, 'new-expense': viewNewExpense, expenses: viewExpenses };
     if (isAdmin()) Object.assign(routes, { payments: viewPayments, income: viewIncome, approvals: viewApprovals, reports: viewReports, team: viewTeam });
     const key = routes[h] ? h : 'dashboard';
     $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
@@ -657,6 +766,7 @@
     $('#view').onclick = null;
     window.scrollTo(0, 0);
     routes[key]();
+    applyGate(key);
   }
 
   // ---------- shared UI pieces ----------
