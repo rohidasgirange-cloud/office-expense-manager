@@ -642,3 +642,24 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
   .dash-first + * { margin-top: 18px; }
 }
 .dash-first + .dash-grid { grid-template-columns: 1fr; }
+
+/* my attendance strip: only on phones, cut out around the round Check In button */
+.my-strip { display: none; }
+@media (max-width: 860px) {
+  .dash-first { display: flex; flex-direction: column; }
+  .dash-first .dash-att2 { margin-bottom: 10px; }
+  .my-strip { display: block; margin-top: auto; }
+  .ms-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 7px 10px 30px; box-shadow: var(--shadow);
+    -webkit-mask: radial-gradient(circle 42px at 50% calc(100% + 16px), transparent 41px, #000 42px); mask: radial-gradient(circle 42px at 50% calc(100% + 16px), transparent 41px, #000 42px); }
+  .ms-row { display: grid; grid-template-columns: 1.5fr .9fr .9fr .8fr 1.1fr; align-items: center; gap: 4px; font-size: 12.5px; }
+  .ms-h { font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .ms-name { display: flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; font: inherit; color: var(--brown-800); cursor: pointer; min-width: 0; text-align: left; }
+  .ms-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ms-name i { font-style: normal; color: var(--gold); font-size: 11px; transition: transform .2s; }
+  .my-strip.open .ms-name i { transform: rotate(180deg); }
+  .ms-row .badge { font-size: 10.5px; padding: 2px 7px; } .ms-late { font-style: normal; color: #d97706; font-weight: 700; font-size: 10px; }
+  .ms-det { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--gold-soft); font-size: 13px; }
+  .ms-place { font-weight: 600; margin-bottom: 6px; }
+  /* make room: slightly tighter top so all four parts fit on the first screen */
+  .dash-hero { padding-top: 12px; padding-bottom: 12px; }
+  .app-grid { margin-bottom: 10px; }
+}

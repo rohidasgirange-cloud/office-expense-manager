@@ -1033,6 +1033,23 @@
     $$('.da-st', box).forEach(x => x.classList.remove('on')); $$('.da-list', box).forEach(x => { x.hidden = true; });
     if (!open) { t.classList.add('on'); const l = box.querySelector(`[data-attlist="${t.dataset.attgrp}"]`); if (l) l.hidden = false; }
   });
+  // my own attendance row for today (phone dashboard, sits above the round Check In button)
+  function myAttStripHTML() {
+    if (S.attMissing) return '';
+    const d = today(), r = attRow(S.me.id, d), me = S.me.id;
+    const st = noAtt(me) ? '<span class="badge b-type">हजेरी लागू नाही</span>' : r ? attBadge(r.status) : isWeeklyOff(me, d) ? '<span class="badge b-type">Weekly off</span>' : '<span class="badge b-nobill">No entry</span>';
+    const ev = r && r.check_in ? dayLog(me, d) : [];
+    const det = ev.length ? logHTML(ev) : '<div class="muted">आज अजून हजेरीची नोंद नाही. खालच्या Check In बटणाने हजेरी लावा.</div>';
+    return `<div class="my-strip"><div class="ms-card">
+        <div class="ms-row ms-h"><span>Name</span><span>In</span><span>Out</span><span>Hours</span><span>Status</span></div>
+        <div class="ms-row"><button type="button" class="ms-name" data-mystrip>${avatarHTML(me, 'xs')}<b>${esc((realName(S.me) || S.me.email).split(/\s+/)[0])}</b><i>▾</i></button>
+          <span>${r ? timeLabel(r.check_in) : '—'}${r && isLate(r) ? ' <em class="ms-late">Late</em>' : ''}</span><span>${r ? timeLabel(r.check_out) : '—'}</span><span>${hrsLabel(hoursOf(r))}</span><span>${st}</span></div></div>
+      <div class="ms-det" hidden>${r && r.place_name ? `<div class="ms-place">📍 ${esc(placeText(r.work_mode, r.place_name))}${r.in_address ? ' · ' + esc(r.in_address) : ''}</div>` : ''}${det}</div></div>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-mystrip]'); if (!b) return;
+    const w = b.closest('.my-strip'), det = w.querySelector('.ms-det'); det.hidden = !det.hidden; w.classList.toggle('open', !det.hidden);
+  });
   function teamAttCardHTML() {
     const admin = isAdmin(), d = today(), ppl = attPeople();
     const rows = ppl.map(p => ({ p, r: admin ? attRow(p.id, d) : (S.teamToday || []).find(x => x.user_id === p.id) }));
@@ -1081,7 +1098,7 @@
       const absent = rows.filter(x => (!x.r || (x.r.status === 'absent' && !x.r.check_in)) && !wOff.includes(x));
       const leaveOnly = off.filter(x => x.r.status !== 'absent');
       const pct = ppl.length ? Math.round(inn.length * 100 / ppl.length) : 0;
-      return `<div class="dash-first">${hero + tiles + teamAttCardHTML()}</div>
+      return `<div class="dash-first">${hero + tiles + teamAttCardHTML() + myAttStripHTML()}</div>
         <div class="dash-grid">
           <div class="card"><div class="card-head"><h3>Needs you / तुमच्याकडे बाकी</h3></div>
             <div class="pills">
@@ -1100,7 +1117,7 @@
     const myLv = S.leaves.filter(l => l.user_id === S.me.id && l.status === 'pending');
     const myAs = S.assets.filter(a => a.holder_user === S.me.id && a.status === 'active');
     const mySt = S.stationery.filter(r => r.requested_by === S.me.id && r.status === 'requested');
-    return `<div class="dash-first">${hero + (S.attMissing ? '' : myTodayCard()) + tiles + (S.attMissing ? '' : teamAttCardHTML())}</div>` + `
+    return `<div class="dash-first">${hero + tiles + (S.attMissing ? '' : teamAttCardHTML()) + myAttStripHTML()}</div>` + (S.attMissing ? '' : myTodayCard()) + `
       ${toAccept.length ? `<div class="notice att-strip">💰 ${toAccept.length} खर्चाचे पैसे दिले आहेत (${inr(sum(toAccept, 'amount'))}). <a href="#expenses">मिळाले असतील तर Accept करा →</a></div>` : ''}
       <div class="card"><div class="card-head"><h3>My summary / माझं</h3><span class="hint">Pay cycle ${esc(cyc.label)}</span></div>
         <div class="pills">
