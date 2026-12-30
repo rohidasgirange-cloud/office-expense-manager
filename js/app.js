@@ -1015,7 +1015,7 @@
       ${app('notices', '📢', 'Notices', unreadNotices().length)}
       ${app('calendar', '📅', 'Calendar')}
       ${app(admin ? 'income' : 'salary', admin ? '💰' : '💵', admin ? 'Income' : 'Salary')}</div>`;
-    const hero = `<div class="dash-hero">${logoHTML()}<div style="min-width:0"><div class="dh-hello">${hello}, ${esc(realName(S.me) || 'there')}</div>
+    const hero = `<div class="dash-hero">${logoHTML()}<div style="min-width:0"><div class="dh-hello">${hello}, ${esc((realName(S.me) || '').split(/\s+/)[0] || 'there')}</div>
       <div class="dh-date">${esc(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }))} · Office 10:00–7:00</div></div><a class="dh-me" href="#profile" title="My details">${avatarHTML(S.me.id, 'lg')}</a></div>`;
     const pill = (n, label, href, tone) => `<a class="pill pill-${tone}" href="${href}"><b>${n}</b><span>${esc(label)}</span></a>`;
     if (admin) {
