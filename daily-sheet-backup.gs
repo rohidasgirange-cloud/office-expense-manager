@@ -23,7 +23,7 @@
  * To take a backup any time: choose  nightlyBackup  → Run.
  **********************************************************************/
 
-const BK_SUPABASE_URL = 'https://eixrjldriwjxngitscem.supabase.co';
+const BK_SUPABASE_URL = 'https://pxeyrsaymmvsxyxphydx.supabase.co';
 const BK_SHEET_NAME = 'SO Expense & Attendance Backup';
 const BK_FOLDER = 'SO Expense & Attendance Backup - daily copies';
 const BK_HOUR = 21, BK_MINUTE = 0;    // 9:00 PM every evening

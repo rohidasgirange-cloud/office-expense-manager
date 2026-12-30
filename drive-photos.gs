@@ -19,8 +19,8 @@
  * their own photos; Admin can read all. Nothing is ever deleted.
  **********************************************************************/
 
-const SUPABASE_URL = 'https://eixrjldriwjxngitscem.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVpeHJqbGRyaXdqeG5naXRzY2VtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MzY4NzksImV4cCI6MjExMjQxMjg3OX0.ExKlcfHDsVUNe4T5136CigCO8bEE7xm2_yiXS7Kbr1g';
+const SUPABASE_URL = 'https://pxeyrsaymmvsxyxphydx.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_SCJfAFuWDA2ZeaqfuBmEZg_fo3MmOl8';
 const ROOT_FOLDER = 'SO Expense & Attendance Photos';
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
