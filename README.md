@@ -41,7 +41,7 @@ logo.png          कंपनीचा लोगो (तुम्ही अप�
 
 ### पायरी 2 — Database बनवा
 1. डावीकडे **SQL Editor** → **New query**.
-2. नवीन (रिकाम्या) प्रोजेक्टसाठी फक्त `full-schema.sql` पुरेशी आहे (schema.sql + attendance.sql एकत्र). किंवा या repo मधली `schema.sql` फाइल उघडा, सगळा मजकूर कॉपी करून तिथे पेस्ट करा → **Run**.
+2. नवीन (रिकाम्या) प्रोजेक्टसाठी फक्त `full-schema.sql` पुरेशी आहे (schema.sql + attendance.sql + stationery-assets.sql + salary.sql एकत्र). आधीच full-schema चालवलेल्या प्रोजेक्टवर नवीन भागांसाठी `stationery-assets.sql` आणि मग `salary.sql` चालवा (दोन्ही पुन्हा चालवल्या तरी चालतात). किंवा या repo मधली `schema.sql` फाइल उघडा, सगळा मजकूर कॉपी करून तिथे पेस्ट करा → **Run**.
 3. खाली "Success. No rows returned" दिसलं की झालं.
 
 ### पायरी 2A — हजेरी (Attendance) चालू करा

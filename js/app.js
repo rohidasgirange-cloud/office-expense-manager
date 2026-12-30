@@ -44,7 +44,7 @@
   };
   const icon = k => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON[k]}</svg>`;
 
-  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false, stationery: [], assets: [], leaves: [], notes: [], statMissing: false, stationeryDraft: null };
+  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false, stationery: [], assets: [], leaves: [], notes: [], empSal: [], slips: [], salSettings: null, statMissing: false, stationeryDraft: null };
   const isAdmin = () => !!(S.me && S.me.role === 'admin' && S.me.active);
   const personName = id => (S.profiles[id] && (S.profiles[id].full_name || S.profiles[id].email)) || '—';
 
@@ -126,6 +126,10 @@
       S.stationery = st; S.assets = as; S.leaves = lv; S.statMissing = false;
       try { const { data: nt } = await S.sb.from('notifications').select('*').order('id', { ascending: false }).range(0, 49); S.notes = nt || []; } catch (e2) { S.notes = []; }
     } catch (err) { S.stationery = []; S.assets = []; S.leaves = []; S.statMissing = true; console.warn('stationery/assets not ready', err); }
+    try {
+      const [ss, es, sl] = await Promise.all([fetchAll('salary_settings', [['id', true]]), fetchAll('employee_salary', [['user_id', true]]), fetchAll('salary_slips', [['cycle_from', false], ['id', false]])]);
+      S.salSettings = ss[0] || null; S.empSal = es; S.slips = sl; S.salMissing = false;
+    } catch (err) { S.salSettings = null; S.empSal = []; S.slips = []; S.salMissing = true; console.warn('salary tables not ready', err); }
     if (S.profiles[S.me.id]) S.me = S.profiles[S.me.id];
     updateBadges();
   }
@@ -269,6 +273,186 @@
     });
   }
 
+  // =====================================================================
+  //  SALARY / पगार: app works it out from attendance, Owner decides the
+  //  final amount, Admin records the payment, each person downloads own slip
+  // =====================================================================
+  const SAL_DEF = { day_basis: 30, late_free_marks: 0, late_marks_per_cut: 3, late_cut_days: 0.5 };
+  const salSet = () => Object.assign({}, SAL_DEF, S.salSettings || {});
+  const monthlyOf = uid => { const r = S.empSal.find(x => x.user_id === uid); return r ? num(r.monthly_salary) : null; };
+  const slipOf = (uid, from) => S.slips.find(x => x.user_id === uid && x.cycle_from === from);
+  const r2 = n => Math.round(num(n) * 100) / 100;
+  const SLIP_ST = { draft: ['Draft / तयार', 'pending'], approved: ['Approved / मंजूर', 'approved'], paid: ['Paid / पगार दिला', 'paid'] };
+  const slipBadge = s => `<span class="badge b-${(SLIP_ST[s] || ['', 'type'])[1]}">${esc((SLIP_ST[s] || [s])[0])}</span>`;
+
+  function calcSalary(uid, c) {
+    const st = salSet(), ms = monthlyOf(uid) || 0, s = attSummary(uid, c.from, c.to);
+    const lateOver = Math.max(0, s.late - num(st.late_free_marks));
+    const lateCut = Math.floor(lateOver / Math.max(1, num(st.late_marks_per_cut))) * num(st.late_cut_days);
+    const cut = s.unpaid + s.absent + s.noEntry + s.lvRep + s.half * 0.5 + lateCut;
+    const per = r2(ms / Math.max(1, num(st.day_basis)));
+    const net = Math.max(0, Math.round(ms - cut * per));
+    return { monthly_salary: ms, working_days: s.working, present_days: s.present, half_days: s.half, paid_leave: s.paid, unpaid_leave: s.unpaid,
+      leave_pending: s.lvRep, absent_days: s.absent, no_entry_days: s.noEntry, late_marks: s.late, late_cut_days: lateCut, cut_days: cut, per_day: per, computed_net: net };
+  }
+
+  function slipHTML(x) {
+    const p = S.profiles[x.user_id] || {};
+    const cutAmt = Math.round(num(x.cut_days) * num(x.per_day));
+    const rowsA = [['Working days / कामाचे दिवस', x.working_days], ['Present / हजर', x.present_days], ['Half day / अर्धा दिवस', x.half_days], ['Paid leave / पगारी रजा', x.paid_leave],
+      ['Unpaid leave / बिनपगारी रजा', x.unpaid_leave], ['Leave, process pending / प्रलंबित रजा', x.leave_pending], ['Absent / गैरहजर', x.absent_days], ['No entry / नोंद नाही', x.no_entry_days], ['Late marks / उशिरा', x.late_marks]];
+    const rowsB = [['Monthly salary / मासिक पगार', inr(x.monthly_salary)], [`Days cut / कापलेले दिवस (${num(x.cut_days)} × ${inr(x.per_day)})`, '− ' + inr(cutAmt)],
+      ['Late-mark cut (days) / उशिराचा कट', num(x.late_cut_days)], ['Other deductions / इतर कपात', '− ' + inr(x.other_deduction)], ['Bonus / बोनस', '+ ' + inr(x.bonus)]];
+    return `<div class="slip" id="slipDoc">
+      <div class="slip-head">${logoHTML('logo slip-logo')}<div><div class="slip-co">${esc(C.BRAND)}</div><div class="muted">${esc(C.TAGLINE || '')}</div></div>
+        <div class="slip-title">Salary slip / पगार स्लिप<div class="muted">${esc(fmtDate(x.cycle_from))} – ${esc(fmtDate(x.cycle_to))}</div></div></div>
+      <div class="slip-who"><div><b>${esc(p.full_name || p.email || '')}</b><div class="muted">${esc(p.email || '')}</div></div>
+        <div>${x.status === 'paid' ? `Paid on ${esc(fmtDate(x.paid_on))} · ${esc(x.pay_method === 'cash' ? 'Cash' : 'Online')}${x.pay_ref ? ' · ' + esc(x.pay_ref) : ''}` : slipBadge(x.status)}</div></div>
+      <div class="slip-cols"><table>${rowsA.map(([a, b]) => `<tr><td>${esc(a)}</td><td class="num">${esc(String(num(b)))}</td></tr>`).join('')}</table>
+        <table>${rowsB.map(([a, b]) => `<tr><td>${esc(a)}</td><td class="num">${esc(String(b))}</td></tr>`).join('')}
+          <tr class="slip-net"><td>Net salary / निव्वळ पगार</td><td class="num">${inr(x.status === 'paid' ? x.paid_amount : x.final_amount)}</td></tr></table></div>
+      ${x.note ? `<p class="muted">Note: ${esc(x.note)}</p>` : ''}
+      <p class="muted slip-foot">This is a computer-generated slip from ${esc(C.APP_NAME || 'SO Team')}.</p></div>`;
+  }
+  function openSlip(id) {
+    const x = S.slips.find(s => String(s.id) === String(id));
+    modal('Salary slip / पगार स्लिप', slipHTML(x) + `<div class="form-actions no-print"><button class="btn btn-gold" data-print>⬇ Download / Print (PDF)</button></div>`, w => {
+      fixLogos(w);
+      $('[data-print]', w).onclick = () => { document.body.classList.add('printing-slip'); setTimeout(() => { window.print(); setTimeout(() => document.body.classList.remove('printing-slip'), 500); }, 50); };
+    });
+  }
+
+  function viewSalary() {
+    if (S.salMissing) { setTitle('Salary / पगार'); $('#view').innerHTML = '<div class="card"><p class="muted">Run salary.sql in Supabase first.</p></div>'; return; }
+    return isAdmin() ? adminSalary() : memberSalary();
+  }
+
+  function memberSalary() {
+    setTitle('My salary / माझा पगार', 'फक्त तुमचा पगार तुम्हाला दिसतो');
+    const mine = S.slips.filter(x => x.user_id === S.me.id).sort((a, b) => b.cycle_from.localeCompare(a.cycle_from));
+    const ms = monthlyOf(S.me.id);
+    $('#view').innerHTML = `<div class="kpis">${kpi('Monthly salary', ms === null ? '—' : inr(ms), 'Admin ने ठरवलेला', 'green')}${kpi('Slips', mine.filter(x => x.status === 'paid').length, 'downloadable', 'blue')}</div>
+      <div class="card"><div class="card-head"><h3>Month-wise salary / महिन्यानुसार पगार</h3></div>
+      <div class="table-wrap"><table><thead><tr><th>Pay cycle</th><th class="num">Net</th><th>Status</th><th></th></tr></thead>
+      <tbody>${mine.map(x => `<tr><td>${esc(fmtDate(x.cycle_from))} – ${esc(fmtDate(x.cycle_to))}</td><td class="num">${inr(x.status === 'paid' ? x.paid_amount : x.final_amount)}</td>
+        <td>${slipBadge(x.status)}${x.status === 'paid' ? `<div class="sub">${esc(fmtDate(x.paid_on))}</div>` : '<div class="sub muted">पगार दिल्यावर स्लिप मिळेल</div>'}</td>
+        <td>${x.status === 'paid' ? `<button class="btn btn-gold btn-sm" data-slip="${x.id}">⬇ Slip</button>` : `<button class="btn btn-ghost btn-sm" data-slip="${x.id}">View</button>`}</td></tr>`).join('') || emptyRow(4, 'No salary yet')}</tbody></table></div></div>`;
+    $('#view').onclick = e => { const b = e.target.closest('[data-slip]'); if (b) openSlip(b.dataset.slip); };
+  }
+
+  function adminSalary() {
+    setTitle('Salary / पगार', 'हजेरीवरून पगार · Owner अंतिम ठरवतात');
+    let back = 1;
+    const draw = () => {
+      const st = salSet(), c = cycleRange(back);
+      const ppl = activePeople();
+      const list = ppl.map(p => ({ p, ms: monthlyOf(p.id), k: calcSalary(p.id, c), sl: slipOf(p.id, c.from) }));
+      const tot = k => list.reduce((a, x) => a + num(x.sl ? (k === 'paid' ? (x.sl.status === 'paid' ? x.sl.paid_amount : 0) : x.sl.final_amount) : (k === 'paid' ? 0 : x.k.computed_net)), 0);
+      $('#view').innerHTML = `
+        <div class="card"><div class="card-head"><h3>Rules / नियम</h3><span class="hint">उशिराचा कट Admin ठरवतो</span></div>
+          <form class="form" id="salRules">
+            <div class="field"><label>Per-day pay = monthly ÷</label><input class="input" type="number" min="1" step="1" name="day_basis" value="${num(st.day_basis)}"></div>
+            <div class="field"><label>Late marks free per month / माफ उशिरा</label><input class="input" type="number" min="0" step="1" name="late_free_marks" value="${num(st.late_free_marks)}"></div>
+            <div class="field"><label>Then every … late marks / नंतर प्रत्येक</label><input class="input" type="number" min="1" step="1" name="late_marks_per_cut" value="${num(st.late_marks_per_cut)}"></div>
+            <div class="field"><label>… cut days of pay / इतके दिवस कट</label><input class="input" type="number" min="0" step="0.5" name="late_cut_days" value="${num(st.late_cut_days)}"></div>
+            <div class="field full muted" style="font-size:12.5px">आत्ता: महिन्यात ${num(st.late_free_marks)} उशिरा माफ, नंतर प्रत्येक ${num(st.late_marks_per_cut)} उशिराला ${num(st.late_cut_days)} दिवसाचा पगार कट. बिनपगारी रजा, गैरहजर, नोंद नसलेले दिवस आणि फायनल मंजुरी न झालेली रजा पूर्ण दिवस कट; अर्धा दिवस अर्धा कट.</div>
+            <div class="form-actions"><button class="btn btn-ghost" type="submit">Save rules</button></div></form></div>
+        <div class="card"><div class="card-head"><h3>Monthly salary / पगार</h3><div class="filters"><select class="input" id="salCycle">${cycleOptions()}</select><button class="btn btn-ghost btn-sm" id="salCsv">⬇ CSV</button></div></div>
+          <div class="kpis">${kpi('Computed / ॲपचा हिशोब', inr(tot('final')), esc(c.label), 'blue')}${kpi('Paid / दिले', inr(tot('paid')), `${list.filter(x => x.sl && x.sl.status === 'paid').length} of ${list.length}`, 'green')}</div>
+          <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Monthly</th><th class="num">Present</th><th class="num">Leave paid / unpaid / pending</th><th class="num">Absent + no entry</th><th class="num">Late (cut days)</th><th class="num">Days cut</th><th class="num">Computed</th><th class="num">Final</th><th>Status</th><th></th></tr></thead>
+          <tbody>${list.map(({ p, ms, k, sl }) => `<tr><td><b>${esc(p.full_name || p.email)}</b>${payHold(p.id, c.from, c.to) ? '<div class="reason">⚠ रजा प्रक्रिया अपूर्ण</div>' : ''}</td>
+            <td class="num">${ms === null ? `<button class="btn btn-ghost btn-sm" data-setsal="${p.id}">Set</button>` : `${inr(ms)} <button class="btn btn-ghost btn-sm" data-setsal="${p.id}">✎</button>`}</td>
+            <td class="num">${k.present_days}${k.half_days ? ' + ' + k.half_days + '×½' : ''}</td><td class="num">${k.paid_leave} / ${k.unpaid_leave} / ${k.leave_pending}</td><td class="num">${k.absent_days + k.no_entry_days}</td>
+            <td class="num">${k.late_marks} (${k.late_cut_days})</td><td class="num">${k.cut_days}</td><td class="num">${ms === null ? '—' : inr(k.computed_net)}</td>
+            <td class="num">${sl ? inr(sl.status === 'paid' ? sl.paid_amount : sl.final_amount) : '—'}</td><td>${sl ? slipBadge(sl.status) : '<span class="badge b-nobill">Not started</span>'}</td>
+            <td>${ms === null ? '' : !sl || sl.status === 'draft' ? `<button class="btn btn-dark btn-sm" data-review="${p.id}">Review</button>`
+              : sl.status === 'approved' ? `<button class="btn btn-green btn-sm" data-paysal="${sl.id}">Salary Paid</button> <button class="btn btn-ghost btn-sm" data-slip="${sl.id}">Slip</button>` : `<button class="btn btn-ghost btn-sm" data-slip="${sl.id}">⬇ Slip</button>`}</td></tr>`).join('') || emptyRow(11, 'No team members')}</tbody></table></div>
+          <p class="muted" style="margin:10px 0 0">Review मध्ये ॲपचा हिशोब दिसतो; अंतिम पगार Owner ठरवतात आणि Approve करतात. पगार दिल्यावर दिलेली रक्कम टाकून Salary Paid. प्रत्येकाला फक्त स्वतःची स्लिप दिसते.</p></div>`;
+      $('#salCycle').value = String(back);
+      $('#salCycle').addEventListener('input', e => { back = Number(e.target.value); draw(); });
+      $('#salCsv').onclick = () => downloadCSV(`salary_${c.from}_to_${c.to}.csv`, [
+        ['Name', 'Email', 'Cycle from', 'Cycle to', 'Monthly', 'Working days', 'Present', 'Half days', 'Paid leave', 'Unpaid leave', 'Leave pending', 'Absent', 'No entry', 'Late marks', 'Late cut days', 'Days cut', 'Per day', 'Computed', 'Other deduction', 'Bonus', 'Final', 'Status', 'Paid on', 'Paid amount', 'Mode', 'Ref'],
+        ...list.map(({ p, ms, k, sl }) => [p.full_name, p.email, c.from, c.to, ms, k.working_days, k.present_days, k.half_days, k.paid_leave, k.unpaid_leave, k.leave_pending, k.absent_days, k.no_entry_days, k.late_marks, k.late_cut_days, k.cut_days, k.per_day, k.computed_net,
+          sl ? sl.other_deduction : '', sl ? sl.bonus : '', sl ? sl.final_amount : '', sl ? sl.status : '', sl ? sl.paid_on || '' : '', sl ? sl.paid_amount || '' : '', sl ? sl.pay_method || '' : '', sl ? sl.pay_ref || '' : ''])]);
+      $('#salRules').addEventListener('submit', e => { e.preventDefault(); const f = e.target.elements;
+        busy(e.target.querySelector('button'), async () => {
+          const row = { day_basis: num(f.day_basis.value) || 30, late_free_marks: num(f.late_free_marks.value), late_marks_per_cut: Math.max(1, num(f.late_marks_per_cut.value)), late_cut_days: num(f.late_cut_days.value) };
+          const { error } = await S.sb.from('salary_settings').update(row).eq('id', 1);
+          if (error) return fail(error);
+          toast('Rules saved ✔', 'ok'); await loadData(); draw();
+        }); });
+      $('#view').onclick = e => {
+        const ss = e.target.closest('[data-setsal]'); if (ss) return setSalary(ss.dataset.setsal, draw);
+        const rv = e.target.closest('[data-review]'); if (rv) return reviewSalary(rv.dataset.review, c, draw);
+        const ps = e.target.closest('[data-paysal]'); if (ps) return paySalary(ps.dataset.paysal, draw);
+        const sp = e.target.closest('[data-slip]'); if (sp) openSlip(sp.dataset.slip);
+      };
+    };
+    draw();
+  }
+
+  function setSalary(uid, done) {
+    const cur = monthlyOf(uid);
+    modal(`Monthly salary · ${personName(uid)}`, `<form class="form" id="ssf"><div class="field full"><label>Monthly salary (₹) / मासिक पगार</label><input class="input" type="number" min="0" step="1" name="m" value="${cur === null ? '' : cur}" required></div>
+      <div class="form-actions"><button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
+      const f = $('#ssf', w); f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+        const m = num(f.elements.m.value);
+        const { error } = cur === null ? await S.sb.from('employee_salary').insert({ user_id: uid, monthly_salary: m }) : await S.sb.from('employee_salary').update({ monthly_salary: m }).eq('user_id', uid);
+        if (error) return fail(error);
+        toast('Salary saved ✔', 'ok'); close(); await loadData(); done();
+      }); });
+    });
+  }
+
+  function reviewSalary(uid, c, done) {
+    const k = calcSalary(uid, c), sl = slipOf(uid, c.from);
+    const od = sl ? num(sl.other_deduction) : 0, bn = sl ? num(sl.bonus) : 0;
+    modal(`Salary · ${personName(uid)} · ${c.label}`, `
+      ${payHold(uid, c.from, c.to) ? '<div class="reason" style="margin-bottom:10px">⚠ या महिन्यात रजेची प्रक्रिया अपूर्ण आहे (फायनल मंजुरी / उशिरा अर्ज). ती रजा सध्या कट म्हणून धरली आहे.</div>' : ''}
+      <table class="mini"><tbody>
+        <tr><td>Monthly salary</td><td class="num">${inr(k.monthly_salary)}</td></tr>
+        <tr><td>Present / half day</td><td class="num">${k.present_days} / ${k.half_days}</td></tr>
+        <tr><td>Leave paid / unpaid / pending</td><td class="num">${k.paid_leave} / ${k.unpaid_leave} / ${k.leave_pending}</td></tr>
+        <tr><td>Absent / no entry</td><td class="num">${k.absent_days} / ${k.no_entry_days}</td></tr>
+        <tr><td>Late marks → cut days</td><td class="num">${k.late_marks} → ${k.late_cut_days}</td></tr>
+        <tr><td>Days cut × per day</td><td class="num">${k.cut_days} × ${inr(k.per_day)}</td></tr>
+        <tr><td><b>App's computed salary</b></td><td class="num"><b>${inr(k.computed_net)}</b></td></tr></tbody></table>
+      <form class="form" id="rvf" style="margin-top:12px">
+        <div class="field"><label>Other deductions (PF, PT, advance) / इतर कपात</label><input class="input" type="number" min="0" step="1" name="od" value="${od}"></div>
+        <div class="field"><label>Bonus / बोनस</label><input class="input" type="number" min="0" step="1" name="bn" value="${bn}"></div>
+        <div class="field"><label>Final salary (Owner decides) / अंतिम पगार</label><input class="input" type="number" min="0" step="1" name="fin" value="${sl ? num(sl.final_amount) : k.computed_net}" required></div>
+        <div class="field"><label>Note / टीप</label><input class="input" name="note" value="${esc((sl && sl.note) || '')}"></div>
+        <div class="form-actions"><button class="btn btn-ghost" type="submit" data-st="draft">Save draft</button><button class="btn btn-green" type="submit" data-st="approved">Approve / मंजूर</button></div></form>`, (w, close) => {
+      const f = $('#rvf', w), el = f.elements;
+      const sync = () => { el.fin.value = Math.max(0, Math.round(k.computed_net - num(el.od.value) + num(el.bn.value))); };
+      el.od.addEventListener('input', sync); el.bn.addEventListener('input', sync);
+      let st = 'draft'; $$('[data-st]', f).forEach(b => b.addEventListener('click', () => { st = b.dataset.st; }));
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector(`[data-st=${st}]`), async () => {
+        const row = Object.assign({}, k, { cycle_to: c.to, other_deduction: num(el.od.value), bonus: num(el.bn.value), final_amount: num(el.fin.value), note: el.note.value.trim() || null, status: st });
+        const { error } = sl ? await S.sb.from('salary_slips').update(row).eq('id', sl.id) : await S.sb.from('salary_slips').insert(Object.assign({ user_id: uid, cycle_from: c.from }, row));
+        if (error) return fail(error);
+        toast(st === 'approved' ? 'Salary approved ✔ पगार दिल्यावर Salary Paid दाबा' : 'Draft saved', 'ok'); close(); await loadData(); done();
+      }); });
+    });
+  }
+
+  function paySalary(id, done) {
+    const sl = S.slips.find(x => String(x.id) === String(id));
+    modal(`Salary paid · ${personName(sl.user_id)}`, `<form class="form" id="psf">
+      <div class="field"><label>Paid on / तारीख</label><input class="input" type="date" name="on" value="${today()}" required></div>
+      <div class="field"><label>Amount paid (₹) / रक्कम</label><input class="input" type="number" min="0" step="1" name="amt" value="${num(sl.final_amount)}" required></div>
+      <div class="field"><label>Mode / कसा</label><select class="input" name="m"><option value="online">Online / बँक</option><option value="cash">Cash / रोख</option></select></div>
+      <div class="field"><label>UTR / reference / कोणाकडे दिले</label><input class="input" name="ref"></div>
+      <div class="form-actions"><button class="btn btn-green" type="submit">Salary Paid / पगार दिला</button></div></form>`, (w, close) => {
+      const f = $('#psf', w), el = f.elements;
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+        const { error } = await S.sb.from('salary_slips').update({ status: 'paid', paid_on: el.on.value, paid_amount: num(el.amt.value), pay_method: el.m.value, pay_ref: el.ref.value.trim() || null }).eq('id', sl.id);
+        if (error) return fail(error);
+        toast('Marked paid ✔ त्यांना स्लिप दिसेल', 'ok'); close(); await loadData(); done();
+      }); });
+    });
+  }
+
   // ---------- shell ----------
   function navItems() {
     if (isAdmin()) return [
@@ -277,6 +461,7 @@
       ['attendance', 'Attendance / हजेरी', 'clock'],
       ['stationery', 'Stationery / स्टेशनरी', 'list'],
       ['assets', 'Company Assets / वस्तू', 'team'],
+      ['salary', 'Salary / पगार', 'income'],
       ['Office Expenses', null],
       ['income', 'Income / उत्पन्न', 'income'],
       ['approvals', 'Approvals / मंजुरी', 'check', 'approvals'],
@@ -293,6 +478,7 @@
       ['attendance', 'Attendance / हजेरी', 'clock'],
       ['stationery', 'Stationery / स्टेशनरी', 'list'],
       ['assets', 'Company Assets / वस्तू', 'team'],
+      ['salary', 'My Salary / माझा पगार', 'income'],
       ['Expenses', null],
       ['new-expense', 'Add Expense / खर्च टाका', 'add'],
       ['expenses', 'My Expenses', 'list']
@@ -360,7 +546,7 @@
   function route() {
     if (!S.me || !$('#view')) return;
     const h = (location.hash || '#dashboard').slice(1);
-    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, 'new-expense': viewNewExpense, expenses: viewExpenses };
+    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, 'new-expense': viewNewExpense, expenses: viewExpenses };
     if (isAdmin()) Object.assign(routes, { payments: viewPayments, income: viewIncome, approvals: viewApprovals, reports: viewReports, team: viewTeam });
     const key = routes[h] ? h : 'dashboard';
     $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
