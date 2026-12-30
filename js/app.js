@@ -2491,13 +2491,18 @@
   async function reverseAddress(lat, lng) {
     try {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4000);
-      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&lat=${lat}&lon=${lng}`, { signal: ctl.signal, headers: { 'Accept-Language': 'en' } });
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lng}`, { signal: ctl.signal, headers: { 'Accept-Language': 'en' } });
       clearTimeout(t); if (!r.ok) return '';
-      const j = await r.json(); return String(j.display_name || '').split(',').slice(0, 5).join(',').trim();
+      const j = await r.json(), a = j.address || {};
+      // like a GPS-camera stamp: road, area, city, pincode, state
+      const parts = [a.road || a.building, a.neighbourhood || a.suburb || a.quarter, a.city || a.town || a.village || a.county, a.postcode, a.state]
+        .filter((v, i, arr) => v && arr.indexOf(v) === i);
+      return parts.length >= 2 ? parts.join(', ') : String(j.display_name || '').split(',').slice(0, 5).join(',').trim();
     } catch (e) { return ''; }
   }
 
   // live photo with name, place, time and location printed at the bottom
+  const photoLink = p => !p ? '' : String(p).startsWith('gdrive:') ? `https://drive.google.com/file/d/${String(p).slice(7)}/view` : p;
   async function stampPhoto(file, lines) {
     const bmp = await createImageBitmap(file);
     const scale = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
@@ -2551,21 +2556,29 @@
       const sync = () => $$('[data-show]', f).forEach(x => { x.hidden = x.dataset.show === 'away' ? !(mode() === 'reg_office' || mode() === 'outside' || kind === 'leave') : x.dataset.show !== mode(); });
       if (needPlace) { $$('[name=place]', f).forEach(r => r.addEventListener('change', () => { sync(); if (el.shot.files[0]) make().catch(fail); })); sync(); }
       const label = { in: 'IN', leave: 'LEFT FOR WORK', reach: 'REACHED', out: 'OUT' }[kind];
+      // the stamp: name, IN/OUT, office or place, date + time (IST), Google-style address, Lat/Long
+      const stampLines = at => {
+        const { pos, addr } = ready;
+        const lines = [`${realName(S.me) || S.me.email} · ${label} · ${placeText(mode(), pname()).replace(/^\S+\s/, '')}`,
+          at.toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST',
+          addr || `Lat ${pos.lat.toFixed(5)}, Long ${pos.lng.toFixed(5)}`];
+        if (addr) lines.push(`Lat ${pos.lat.toFixed(5)}, Long ${pos.lng.toFixed(5)}`);
+        return lines;
+      };
       const make = async () => {
         const raw = el.shot.files[0]; if (!raw) return;
         sub.disabled = true; $('#ciPrev', w).innerHTML = '<div class="muted">Getting location… / location घेत आहे</div>';
         const pos = await getPos(true);
         if (pos.lat == null) { ready = null; $('#ciPrev', w).innerHTML = '<div class="reason">Location मिळालं नाही. फोनचं Location चालू करून आणि परवानगी देऊन परत फोटो काढा.</div>'; return; }
         const at = new Date(), addr = await reverseAddress(pos.lat, pos.lng);
-        const lines = [`${realName(S.me) || S.me.email} · ${label} · ${placeText(mode(), pname()).replace(/^\S+\s/, '')}`,
-          at.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' }),
-          addr || `Lat ${pos.lat.toFixed(5)}, Long ${pos.lng.toFixed(5)}`];
-        if (addr) lines.push(`Lat ${pos.lat.toFixed(5)}, Long ${pos.lng.toFixed(5)}`);
-        ready = { file: await stampPhoto(raw, lines), pos, at };
+        ready = { pos, at, addr };
+        ready.file = await stampPhoto(raw, stampLines(at));
         $('#ciPrev', w).innerHTML = `<img alt="Attendance photo" src="${URL.createObjectURL(ready.file)}">`;
         sub.disabled = false;
       };
       el.shot.addEventListener('change', () => make().catch(fail));
+      ['ofc', 'sro'].forEach(n => { if (el[n]) el[n].addEventListener('change', () => { if (el.shot.files[0]) make().catch(fail); }); });
+      if (el.site) el.site.addEventListener('change', () => { if (el.shot.files[0]) make().catch(fail); });
       f.addEventListener('submit', e => {
         e.preventDefault();
         if (!ready) return toast('Please take the live photo first / आधी फोटो काढा', 'err');
@@ -2579,6 +2592,8 @@
         if (vis.some(v => !v.status)) return toast('प्रत्येक कामाचं डन की पेंडिंग निवडा', 'err');
         busy(sub, async () => {
           if (vis.length) { const vs = await S.sb.rpc('att_visit_status', { p_items: vis }); if (vs.error) return fail(vs.error); }
+          // stamp again at the moment of saving, so the time on the photo is the attendance time
+          ready.at = new Date(); ready.file = await stampPhoto(el.shot.files[0], stampLines(ready.at));
           const up = await putFile(`${S.me.id}/${today()}-${kind}-${Date.now()}.jpg`, ready.file);
           if (up.error) return fail(up.error);
           const path = up.path;
@@ -2589,6 +2604,7 @@
             : S.sb.rpc('att_move', Object.assign(base, extra, { p_kind: kind }));
           const { error } = await call;
           if (error) return fail(error);
+          if (ready.addr) await S.sb.rpc('att_set_address', { p_kind: kind, p_address: ready.addr }).then(() => {}, () => {});   // address for the Excel report
           toast({ in: 'Checked in ✔ हजेरी लागली', leave: 'Saved ✔ प्रवास सुरू', reach: 'Reached ✔', out: 'Checked out ✔' }[kind], 'ok');
           close(); await loadData(); route();
         });
@@ -2774,10 +2790,11 @@
           ['Name', 'Email', 'Cycle from', 'Cycle to', 'Working days', 'Present', 'Reg. office days', 'Outside days', 'Half day', 'Paid leave', 'Unpaid leave', 'Leave pending', 'Absent', 'Holiday', 'Late marks', 'No entry'],
           ...list.map(({ p, s }) => [p.full_name, p.email, c.from, c.to, s.working, s.present, s.regoff, s.outside, s.half, s.paid, s.unpaid, s.lvRep, s.absent, s.holiday, s.late, s.noEntry])]);
         $('#aCsvDays').onclick = () => downloadCSV(`attendance_days_${c.from}_to_${c.to}.csv`, [
-          ['Date', 'Name', 'Check in', 'Check out', 'Hours', 'Late', 'Early leave', 'Place', 'Photo time', 'Photo/time mismatch', 'Status', 'Note', 'In location', 'Out location'],
+          ['Date', 'Name', 'Check in', 'Check out', 'Hours', 'Late', 'Early leave', 'Place', 'Photo time', 'Photo/time mismatch', 'Status', 'Note', 'In location', 'Out location', 'In address', 'Out address', 'In photo', 'Out photo'],
           ...S.attendance.filter(a => a.att_date >= c.from && a.att_date <= c.to).sort((a, b) => a.att_date.localeCompare(b.att_date))
             .map(r => [r.att_date, personName(r.user_id), hhmm(r.check_in), hhmm(r.check_out), hoursOf(r) === null ? '' : +hoursOf(r).toFixed(2), isLate(r) ? 'Yes' : '', isEarly(r) ? 'Yes' : '', [placeShort[r.work_mode], r.place_name, r.purpose, r.assigned_by ? 'by ' + r.assigned_by : ''].filter(Boolean).join(' · '), r.photo_taken_at ? hhmm(r.photo_taken_at) : '', photoMismatch(r) ? 'Yes' : '',
-              ATT_STATUS[r.status] || r.status, r.note || '', r.in_lat != null ? `${r.in_lat},${r.in_lng}` : '', r.out_lat != null ? `${r.out_lat},${r.out_lng}` : ''])]);
+              ATT_STATUS[r.status] || r.status, r.note || '', r.in_lat != null ? `${r.in_lat},${r.in_lng}` : '', r.out_lat != null ? `${r.out_lat},${r.out_lng}` : '',
+              r.in_address || '', r.out_address || '', photoLink(r.att_photo_path), photoLink(r.out_photo_path)])]);
       }
     };
     if (!S.statMissing) { $('#view').insertAdjacentHTML('afterbegin', handoverCardHTML()); bindReports(); }
