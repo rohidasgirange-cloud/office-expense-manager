@@ -1081,9 +1081,8 @@
       const absent = rows.filter(x => (!x.r || (x.r.status === 'absent' && !x.r.check_in)) && !wOff.includes(x));
       const leaveOnly = off.filter(x => x.r.status !== 'absent');
       const pct = ppl.length ? Math.round(inn.length * 100 / ppl.length) : 0;
-      return hero + tiles + `
+      return `<div class="dash-first">${hero + tiles + teamAttCardHTML()}</div>
         <div class="dash-grid">
-          ${teamAttCardHTML()}
           <div class="card"><div class="card-head"><h3>Needs you / तुमच्याकडे बाकी</h3></div>
             <div class="pills">
               ${pill(pendExp.length, `Expenses to approve · ${inr(sum(pendExp, 'amount'))}`, '#approvals', 'amber')}
@@ -1101,7 +1100,7 @@
     const myLv = S.leaves.filter(l => l.user_id === S.me.id && l.status === 'pending');
     const myAs = S.assets.filter(a => a.holder_user === S.me.id && a.status === 'active');
     const mySt = S.stationery.filter(r => r.requested_by === S.me.id && r.status === 'requested');
-    return hero + (S.attMissing ? '' : myTodayCard()) + tiles + (S.attMissing ? '' : teamAttCardHTML()) + `
+    return `<div class="dash-first">${hero + (S.attMissing ? '' : myTodayCard()) + tiles + (S.attMissing ? '' : teamAttCardHTML())}</div>` + `
       ${toAccept.length ? `<div class="notice att-strip">💰 ${toAccept.length} खर्चाचे पैसे दिले आहेत (${inr(sum(toAccept, 'amount'))}). <a href="#expenses">मिळाले असतील तर Accept करा →</a></div>` : ''}
       <div class="card"><div class="card-head"><h3>My summary / माझं</h3><span class="hint">Pay cycle ${esc(cyc.label)}</span></div>
         <div class="pills">

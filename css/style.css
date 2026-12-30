@@ -634,3 +634,11 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 .da-list { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--gold-soft); }
 .da-lh { font-size: 12.5px; font-weight: 700; margin-bottom: 6px; color: var(--brown-800); }
 @media (max-width: 860px) { .da-stats { grid-template-columns: repeat(3, 1fr); } }
+
+/* phone: the first screen shows only greeting, tiles and today's attendance; the rest comes on scroll */
+@media (max-width: 860px) {
+  .dash-first { min-height: calc(100svh - 160px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .dash-first > :last-child { margin-bottom: 0; }
+  .dash-first + * { margin-top: 18px; }
+}
+.dash-first + .dash-grid { grid-template-columns: 1fr; }
