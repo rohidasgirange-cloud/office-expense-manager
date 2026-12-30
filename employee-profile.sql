@@ -3,7 +3,7 @@
 --  Each employee fills their own details; only that person and Admin can see them.
 --  PAN / Aadhaar copies go to a PRIVATE storage bucket (employee-docs), opened only
 --  with short-lived signed links. Until the details are complete, an employee
---  cannot apply for leave, add an expense or ask for stationery.
+--  cannot check in, apply for leave, add an expense or ask for stationery.
 --  These details are NOT copied into the nightly Google Sheet backup.
 --  Safe to run more than once.
 -- =====================================================================
@@ -87,6 +87,19 @@ create trigger trg_require_profile_expense before insert on public.expenses for 
 drop trigger if exists trg_require_profile_stationery on public.stationery_requests;
 create trigger trg_require_profile_stationery before insert on public.stationery_requests for each row execute function public.require_profile();
 
+-- attendance too: no check-in until the details are complete (those days count as absent / no entry)
+create or replace function public.require_profile_checkin() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.check_in is not null and (tg_op = 'INSERT' or old.check_in is null)
+     and not public.is_admin() and not public.profile_complete(new.user_id) then
+    raise exception 'आधी "माझी माहिती" पूर्ण करा, मगच हजेरी लागेल (Complete your details first)';
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_require_profile_checkin on public.attendance;
+create trigger trg_require_profile_checkin before insert or update on public.attendance for each row execute function public.require_profile_checkin();
+
 -- Admin sends a reminder to people whose details are not complete
 create or replace function public.profile_remind(p_users uuid[]) returns integer
 language plpgsql security definer set search_path = public as $$
@@ -94,7 +107,7 @@ declare n integer;
 begin
   if not public.is_admin() then raise exception 'Only Admin can send reminders'; end if;
   insert into public.notifications (user_id, title, body, link)
-  select p.id, '⚠ माझी माहिती पूर्ण करा', 'तुमची माहिती (ब्लड ग्रुपसह) आणि PAN / आधार अपलोड केल्याशिवाय रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.', '#profile'
+  select p.id, '⚠ माझी माहिती पूर्ण करा', 'तुमची माहिती (ब्लड ग्रुपसह) आणि PAN / आधार अपलोड केल्याशिवाय हजेरी लागणार नाही, आणि रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.', '#profile'
     from public.profiles p where p.id = any(p_users) and p.active and not public.profile_complete(p.id);
   get diagnostics n = row_count;
   return n;

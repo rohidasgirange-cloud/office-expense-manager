@@ -563,12 +563,13 @@
   const epDone = uid => !!(epOf(uid) && epOf(uid).completed_at);
   const needsProfile = () => !!(S.me && !isAdmin() && !S.epMissing && !epDone(S.me.id));
   const GATE_HTML = `<div class="card gate"><h3>⚠ आधी "माझी माहिती" पूर्ण करा</h3>
-    <p>तुमची माहिती, PAN आणि आधार अपलोड आणि इमर्जन्सी संपर्क भरल्याशिवाय रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.</p>
+    <p>तुमची माहिती, PAN आणि आधार अपलोड आणि इमर्जन्सी संपर्क भरल्याशिवाय हजेरी लागणार नाही (त्या दिवशी गैरहजर धरलं जाईल), आणि रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.</p>
     <a class="btn btn-gold" href="#profile">माझी माहिती भरा →</a></div>`;
   function applyGate(key) {
     if (!needsProfile()) return;
     if (key === 'new-expense') { $('#view').innerHTML = GATE_HTML; return; }
     ['#lvForm', '#stForm'].forEach(sel => { const f = $(sel); if (f) f.outerHTML = GATE_HTML; });
+    $$('[data-punch="in"]').forEach(b => { b.outerHTML = '<div class="reason">⚠ "माझी माहिती" पूर्ण केल्याशिवाय हजेरी लागणार नाही. <a href="#profile">माहिती भरा →</a></div>'; });
     if (key === 'dashboard') $('#view').insertAdjacentHTML('afterbegin', GATE_HTML);
   }
   const EP_FIELDS = [
@@ -626,7 +627,7 @@
   }
   function myProfile(uid) {
     setTitle('My details / माझी माहिती', 'फक्त तुम्ही आणि Admin पाहू शकता');
-    $('#view').innerHTML = `${epDone(uid) ? '<div class="notice att-strip">✔ तुमची माहिती पूर्ण आहे.</div>' : '<div class="notice att-strip" style="border-color:#f59e0b">⚠ ही माहिती पूर्ण केल्याशिवाय रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.</div>'}
+    $('#view').innerHTML = `${epDone(uid) ? '<div class="notice att-strip">✔ तुमची माहिती पूर्ण आहे.</div>' : '<div class="notice att-strip" style="border-color:#f59e0b">⚠ ही माहिती पूर्ण केल्याशिवाय हजेरी लागणार नाही, आणि रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.</div>'}
       <div class="card" style="max-width:820px"><div class="card-head"><h3>माझी माहिती</h3></div>${profileFormHTML(uid)}</div>`;
     bindProfileForm(uid);
   }
@@ -634,7 +635,7 @@
     setTitle('Team details / कर्मचारी माहिती', 'कोणी माहिती पूर्ण केली ते पाहा · आठवण पाठवा');
     const ppl = activePeople().filter(p => p.role !== 'admin');
     const pend = ppl.filter(p => !epDone(p.id));
-    $('#view').innerHTML = `<div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'रजा, खर्च बंद', 'red')}</div>
+    $('#view').innerHTML = `<div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'हजेरी, रजा, खर्च बंद', 'red')}</div>
       <div class="card"><div class="card-head"><h3>Employees / कर्मचारी</h3>${pend.length ? `<button class="btn btn-gold btn-sm" id="epRemindAll">🔔 Remind all pending (${pend.length})</button>` : ''}</div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile</th><th>PAN</th><th>Aadhaar</th><th>Blood</th><th>Emergency contact</th><th>Status</th><th></th></tr></thead><tbody>
       ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr><td><b>${esc(e.full_name || p.full_name || p.email)}</b>${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}</td>
