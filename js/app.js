@@ -1394,7 +1394,7 @@
         const n = f.elements.n.value.trim();
         const { error } = await S.sb.from('leave_requests').update(ok ? { status: 'approved', approve_note: n || null } : { status: 'rejected', reject_reason: n }).eq('id', l.id);
         if (error) return fail(error);
-        toast(ok ? 'Leave approved ✔ हजेरीत रजा लागली' : 'Leave rejected', 'ok'); close(); await loadData(); route();
+        toast(ok ? 'Leave approved ✔ फायनल मंजुरीपर्यंत हजेरीत "प्रलंबित" दिसेल' : 'Leave rejected', 'ok'); close(); await loadData(); route();
       }); });
     });
   }
