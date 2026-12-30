@@ -919,8 +919,8 @@
         </main>
         <nav class="tabbar" id="tabbar">
           <a href="#dashboard" data-t="dashboard"><span>🏠</span>Home</a>
-          <a href="#attendance" data-t="attendance"><span>🕘</span>हजेरी</a>
-          <a href="#${isAdmin() ? 'expenses' : 'new-expense'}" data-t="${isAdmin() ? 'expenses' : 'new-expense'}"><span>🧾</span>खर्च</a>
+          <a href="#${isAdmin() ? 'expenses' : 'new-expense'}" data-t="${isAdmin() ? 'expenses' : 'new-expense'}" class="tab-round"><span>🧾</span>खर्च</a>
+          <a href="#attendance" data-t="attendance" class="tab-round"><span>🕘</span>हजेरी</a>
           <a href="#work" data-t="work"><span>📋</span>कामं</a>
           <button type="button" id="tabMenu"><span>☰</span>More</button>
         </nav>
