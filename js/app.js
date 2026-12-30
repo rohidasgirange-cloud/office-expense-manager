@@ -44,7 +44,7 @@
   };
   const icon = k => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON[k]}</svg>`;
 
-  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false, stationery: [], assets: [], leaves: [], statMissing: false, stationeryDraft: null };
+  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false, stationery: [], assets: [], leaves: [], notes: [], statMissing: false, stationeryDraft: null };
   const isAdmin = () => !!(S.me && S.me.role === 'admin' && S.me.active);
   const personName = id => (S.profiles[id] && (S.profiles[id].full_name || S.profiles[id].email)) || '—';
 
@@ -121,8 +121,10 @@
     catch (err) { S.attendance = []; S.attMissing = true; console.warn('attendance table not ready', err); }
     try { S.moves = S.attMissing ? [] : await fetchAll('attendance_moves', [['at', true], ['id', true]]); } catch (err) { S.moves = []; }
     try {
+      await S.sb.rpc('leave_expire').then(() => {}, () => {});
       const [st, as, lv] = await Promise.all([fetchAll('stationery_requests', [['id', false]]), fetchAll('company_assets', [['id', false]]), fetchAll('leave_requests', [['id', false]])]);
       S.stationery = st; S.assets = as; S.leaves = lv; S.statMissing = false;
+      try { const { data: nt } = await S.sb.from('notifications').select('*').order('id', { ascending: false }).range(0, 49); S.notes = nt || []; } catch (e2) { S.notes = []; }
     } catch (err) { S.stationery = []; S.assets = []; S.leaves = []; S.statMissing = true; console.warn('stationery/assets not ready', err); }
     if (S.profiles[S.me.id]) S.me = S.profiles[S.me.id];
     updateBadges();
@@ -318,7 +320,7 @@
           <header class="topbar">
             <button class="menu-btn" id="menuBtn" aria-label="Menu">${icon('menu')}</button>
             <div><h1 id="pageTitle"></h1><div class="sub" id="pageSub"></div></div>
-            <div class="right"><button class="btn btn-ghost btn-sm" id="refreshBtn" title="Refresh">${icon('refresh').replace('<svg', '<svg width="16" height="16"')}<span class="t">Refresh</span></button></div>
+            <div class="right"><button class="btn btn-ghost btn-sm bell" id="bellBtn" title="Notifications">🔔<span class="count" id="bellCount" hidden></span></button><button class="btn btn-ghost btn-sm" id="refreshBtn" title="Refresh">${icon('refresh').replace('<svg', '<svg width="16" height="16"')}<span class="t">Refresh</span></button></div>
           </header>
           <section class="view" id="view"></section>
         </main>
@@ -329,11 +331,22 @@
     $('#logoutBtn').onclick = () => S.sb.auth.signOut();
     $('#pwBtn').onclick = () => changePassword(false);
     $('#refreshBtn').onclick = e => busy(e.currentTarget, refresh);
+    $('#bellBtn').onclick = openNotes;
     $('#view').innerHTML = '<div class="boot" style="min-height:40vh"><div class="spinner"></div></div>';
   }
   function closeDrawer() { const a = $('#app'); if (a) a.classList.remove('drawer-open'); }
 
+  function openNotes() {
+    const list = S.notes;
+    modal('Notifications / सूचना', list.length ? `<ul class="mini-list notes">${list.map(n => `<li class="${n.read_at ? '' : 'unread'}"><div><b>${esc(n.title)}</b>${n.body ? `<div class="sub muted">${esc(n.body)}</div>` : ''}<div class="sub">${esc(fmtDateTime(n.created_at))}</div></div>${n.link ? `<a class="btn btn-ghost btn-sm" href="${esc(n.link)}" data-close>Open</a>` : ''}</li>`).join('')}</ul>` : '<p class="muted">No notifications yet.</p>');
+    const unread = list.filter(n => !n.read_at).map(n => n.id);
+    if (unread.length) S.sb.from('notifications').update({ read_at: new Date().toISOString() }).in('id', unread)
+      .then(() => { list.forEach(n => { if (!n.read_at) n.read_at = new Date().toISOString(); }); updateBadges(); }, () => {});
+  }
+
   function updateBadges() {
+    const bc = $('#bellCount');
+    if (bc) { const k = S.notes.filter(n => !n.read_at).length; bc.textContent = k; bc.hidden = !k; }
     const pe = $('[data-badge="payments"]');
     if (pe) { const k = S.expenses.filter(e => e.status === 'approved' && !e.pay_status).length; pe.textContent = k; pe.hidden = !k; }
     const el = $('[data-badge="approvals"]');
@@ -429,8 +442,10 @@
             <div class="pills">
               ${pill(pendExp.length, `Expenses to approve · ${inr(sum(pendExp, 'amount'))}`, '#approvals', 'amber')}
               ${pill(toPay.length, `To pay · ${inr(sum(toPay, 'amount'))}`, '#payments', 'brown')}
-              ${pill(pendLv.length, `Leave requests${pendLv.some(l => l.is_late) ? ' · ' + pendLv.filter(l => l.is_late).length + ' late' : ''}`, '#attendance', 'violet')}
+              ${pill(pendLv.filter(l => l.handover_status === 'accepted').length, `Leave to approve${pendLv.length ? ' · ' + pendLv.length + ' in process' : ''}${pendLv.some(l => l.is_late) ? ' · ' + pendLv.filter(l => l.is_late).length + ' late' : ''}`, '#attendance', 'violet')}
               ${pill(openSt.length, 'Stationery requests', '#stationery', 'green')}
+              ${pill(S.leaves.filter(finalDue).length, 'Leave final approval / फायनल मंजुरी', '#attendance', 'violet')}
+              ${pill(S.leaves.filter(reportDue).length, 'Handover reports pending / रिपोर्ट बाकी', '#attendance', 'amber')}
             </div></div>
         </div>`;
     }
@@ -447,6 +462,9 @@
           ${sm ? pill(sm.present, 'Days present', '#attendance', 'green') + pill(sm.late, 'Late marks', '#attendance', 'amber') + pill(sm.paid + sm.unpaid, 'Leave taken', '#attendance', 'violet') : ''}
           ${pill(pend.length, 'Expenses waiting', '#expenses', 'brown')}
           ${pill(myLv.length, 'Leave waiting', '#attendance', 'violet')}
+          ${pill(S.leaves.filter(l => l.alternate_user === S.me.id && l.status === 'pending' && l.handover_status === 'waiting').length, 'Handover for me / माझ्याकडे काम', '#attendance', 'amber')}
+          ${pill(S.leaves.filter(l => l.alternate_user === S.me.id && reportDue(l)).length, 'Handover report due / रिपोर्ट द्यायचा', '#attendance', 'red')}
+          ${pill(S.leaves.filter(l => l.user_id === S.me.id && confirmDue(l)).length, 'Confirm work status / status confirm करा', '#attendance', 'red')}
           ${pill(myAs.length, 'Assets with me', '#assets', 'blue')}
           ${pill(mySt.length, 'Stationery asked', '#stationery', 'green')}
         </div></div>`;
@@ -1216,28 +1234,118 @@
   //  LEAVE / रजा: apply before taking leave → Admin approves
   // =====================================================================
   const LV_TYPES = { paid_leave: 'Paid leave / पगारी रजा', unpaid_leave: 'Unpaid leave / बिनपगारी रजा', half_day: 'Half day / अर्धा दिवस' };
-  const lvBadge = r => `<span class="badge b-${{ pending: 'pending', approved: 'approved', rejected: 'rejected' }[r.status]}">${esc({ pending: 'Waiting / प्रलंबित', approved: 'Approved / मंजूर', rejected: 'Rejected / नामंजूर' }[r.status] || r.status)}</span>${r.is_late ? ' <span class="badge b-rejected">उशिरा अर्ज</span>' : ''}`;
+  const hoBadge = r => r.status !== 'pending' ? '' : r.handover_status === 'accepted' ? ` <span class="badge b-paid">✔ ${esc(personName(r.alternate_user))} ने काम स्वीकारलं</span>` : r.handover_status === 'waiting' ? ` <span class="badge b-due">${esc(personName(r.alternate_user))} च्या स्वीकृतीची वाट</span>` : '';
+  const lvBadge = r => `<span class="badge b-${{ pending: 'pending', approved: 'approved', rejected: 'rejected' }[r.status]}">${esc({ pending: 'Waiting / प्रलंबित', approved: 'Approved / मंजूर', rejected: 'Rejected / नामंजूर' }[r.status] || r.status)}</span>${r.is_late ? ' <span class="badge b-rejected">उशिरा अर्ज</span>' : ''}${hoBadge(r)}${repBadge(r)}`;
   const lvDays = r => { let n = 0; for (let d = new Date(r.from_date + 'T00:00:00'); isoLocal(d) <= r.to_date; d.setDate(d.getDate() + 1)) if (!ATT.WEEKLY_OFF.includes(d.getDay())) n++; return r.leave_type === 'half_day' ? n / 2 : n; };
+  const workList = r => String((r && r.pending_work) || '').split(/\n|;/).map(x => x.trim()).filter(Boolean);
+  const workListHTML = r => `<ol class="ho-list">${workList(r).map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
+  const reportDue = r => r.status === 'approved' && !r.report_at && r.from_date <= today();
+  const confirmDue = r => r.status === 'approved' && r.report_at && !r.report_confirmed_at;
+  const finalDue = r => r.status === 'approved' && r.report_confirmed_at && !r.final_approved_at;
+  const STEPS = ['अर्ज', 'सहकाऱ्याची स्वीकृती', 'Admin मंजुरी', 'कामांचा status', 'तुमचं confirm', 'Admin फायनल मंजुरी'];
+  const stepNo = r => r.status === 'rejected' ? -1 : r.final_approved_at ? 6 : r.report_confirmed_at ? 5 : r.report_at ? 4 : r.status === 'approved' ? 3 : r.handover_status === 'accepted' ? 2 : 1;
+  const stepsHTML = r => stepNo(r) < 0 ? '' : `<div class="lv-steps">${STEPS.map((t, i) => `<span class="${i < stepNo(r) ? 'ok' : i === stepNo(r) ? 'now' : ''}">${i < stepNo(r) ? '✓' : i + 1} ${esc(t)}</span>`).join('')}</div>`;
+  const reportHTML = r => !r.report_at ? '' : `<ol class="ho-list">${(r.report_items || []).map(x => `<li>${x.done ? '✅ डन' : '⏳ पेंडिंग'} ${esc(x.task)}${x.extra ? ' <span class="badge b-type">नवीन काम</span>' : ''}${x.remark ? ` <span class="muted">· ${esc(x.remark)}</span>` : ''}</li>`).join('')}</ol>`;
+  const repBadge = r => r.status !== 'approved' ? '' : r.final_approved_at ? ' <span class="badge b-paid">✔ फायनल मंजूर</span>'
+    : r.report_confirmed_at ? ' <span class="badge b-due">Admin फायनल मंजुरी बाकी</span>'
+    : r.report_at ? ` <span class="badge b-due">${esc(personName(r.user_id))} चं confirm बाकी</span>`
+    : ` <span class="badge b-due">${esc(personName(r.alternate_user))} चा status बाकी</span>`;
   const LATE_WARN = 'हा उशिरा अर्ज आहे (रजा आधीच घेतली). याची प्रक्रिया जास्त वेळ घेते, आणि मंजुरी होईपर्यंत त्या दिवसांचा पगार थांबू शकतो.';
 
   function leaveCardHTML() {
     const mine = S.leaves.filter(l => l.user_id === S.me.id).sort((a, b) => b.from_date.localeCompare(a.from_date));
     return `<div class="card">
       <div class="card-head"><h3>Leave / रजा</h3></div>
-      <div class="notice" style="margin-bottom:12px"><b>नियम:</b> रजा घेण्याआधीच ॲपमध्ये अर्ज टाकायचा आणि मंजुरी घ्यायची. रजा घेतल्यानंतर टाकलेला अर्ज "उशिरा अर्ज" म्हणून वेगळा दिसतो, त्याची प्रक्रिया जास्त वेळ घेते आणि पगार थांबू शकतो.</div>
+      <div class="notice" style="margin-bottom:12px"><b>सगळ्या मंजुरी मिळवून घेण्याची पूर्ण जबाबदारी रजा घेणाऱ्या व्यक्तीची.</b> प्रक्रिया: अर्ज → सहकाऱ्याची स्वीकृती → Admin मंजुरी → रजेच्या दिवशी संध्याकाळी सहकारी प्रत्येक कामाचा status (डन / पेंडिंग) टाकतो → तुम्ही confirm करता → Admin फायनल मंजुरी. फायनल मंजुरीपर्यंत रजा हजेरीत "प्रलंबित" राहते; त्यानंतरच पगारावर परिणाम न करणारी मंजूर रजा धरली जाते.<br><b>नियम:</b> रजा घेण्याआधीच ॲपमध्ये अर्ज टाकायचा आणि मंजुरी घ्यायची. रजा घेतल्यानंतर टाकलेला अर्ज "उशिरा अर्ज" म्हणून वेगळा दिसतो, त्याची प्रक्रिया जास्त वेळ घेते आणि पगार थांबू शकतो.</div>
       <form class="form" id="lvForm">
         <div class="field"><label>From / पासून</label><input class="input" type="date" name="from" value="${today()}" required></div>
         <div class="field"><label>To / पर्यंत</label><input class="input" type="date" name="to" value="${today()}" required></div>
         <div class="field"><label>Type / प्रकार</label><select class="input" name="type">${Object.entries(LV_TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>
         <div class="field"><label>Reason / कारण</label><input class="input" name="reason" required placeholder="e.g. family function"></div>
+        <div class="field"><label>My work will be handled by / माझं काम कोण पाहणार</label><select class="input" name="alt" required><option value="">Select…</option>${activePeople().filter(p => p.id !== S.me.id).map(p => `<option value="${p.id}">${esc(p.full_name || p.email)}</option>`).join('')}</select></div>
+        <div class="field full"><label>Pending work list / बाकी कामांची यादी <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="work" rows="4" required placeholder="A-906 registration file on 31 Dec&#10;B-607 bank NOC follow-up"></textarea></div>
+        <div class="field full muted" style="font-size:12.5px">अर्ज आधी तुम्ही निवडलेल्या सहकाऱ्याकडे जातो. त्यांनी बाकी कामं वाचून स्वीकारलं की तो Admin कडे मंजुरीसाठी जातो. त्यांनी नाकारलं किंवा रजेच्या दिवसापर्यंत स्वीकारलं नाही, तर रजा होणार नाही. रजेनंतर त्यांनी प्रत्येक कामाचा status टाकून रिपोर्ट दिल्यावरच रजा हजेरीत पक्की होते.</div>
         <div class="field full reason" id="lvLate" hidden>⚠ ${esc(LATE_WARN)}</div>
         <div class="form-actions"><button class="btn btn-gold" type="submit">Apply for leave / अर्ज पाठवा</button></div>
       </form>
       <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>Dates</th><th>Type</th><th class="num">Days</th><th>Reason</th><th>Status</th></tr></thead>
       <tbody>${mine.map(l => `<tr><td>${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''}</td><td>${esc((LV_TYPES[l.leave_type] || '').split(' / ')[0])}</td>
-        <td class="num">${lvDays(l)}</td><td>${esc(l.reason)}${l.reject_reason ? `<div class="reason">${esc(l.reject_reason)}</div>` : ''}${l.approve_note ? `<div class="sub muted">${esc(l.approve_note)}</div>` : ''}</td><td>${lvBadge(l)}</td></tr>`).join('') || emptyRow(5, 'No leave applications')}</tbody></table></div>
+        <td class="num">${lvDays(l)}</td><td>${esc(l.reason)}${l.reject_reason ? `<div class="reason">${esc(l.reject_reason)}</div>` : ''}${l.approve_note ? `<div class="sub muted">${esc(l.approve_note)}</div>` : ''}${stepsHTML(l)}</td><td>${lvBadge(l)}</td></tr>`).join('') || emptyRow(5, 'No leave applications')}</tbody></table></div>
     </div>`;
   }
+  function handoverCardHTML() {
+    const mine = S.leaves.filter(l => l.alternate_user === S.me.id && l.status === 'pending' && l.handover_status === 'waiting');
+    const due = S.leaves.filter(l => l.alternate_user === S.me.id && reportDue(l));
+    const conf = S.leaves.filter(l => l.user_id === S.me.id && confirmDue(l));
+    const confHTML = conf.length ? `<div class="card handover"><div class="card-head"><h3>✅ Confirm the work status / कामांचा status confirm करा (${conf.length})</h3></div>
+      ${conf.map(l => `<div class="ho-item"><div style="flex:1">${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''} · <b>${esc(personName(l.alternate_user))}</b> ने दिलेला status:${reportHTML(l)}</div>
+        <div class="ho-act"><button class="btn btn-green btn-sm" data-conf="${l.id}" data-ok="1">✔ Confirm</button><button class="btn btn-ghost btn-sm" data-conf="${l.id}" data-ok="0">परत पाठवा</button></div></div>`).join('')}</div>` : '';
+    const dueHTML = confHTML + (due.length ? `<div class="card handover"><div class="card-head"><h3>📝 Handover report due / हँडओव्हर रिपोर्ट (${due.length})</h3></div>
+      <p class="muted" style="margin:0 0 10px">रजेच्या दिवशी संध्याकाळी प्रत्येक कामाचा status (डन / पेंडिंग) टाका. रजेच्या काळात आलेली आणि तुम्ही केलेली इतर कामंही "+ नवीन काम" ने जोडा. रिपोर्ट त्यांच्याकडे confirm साठी जातो, मग Admin कडे.</p>
+      ${due.map(l => `<form class="ho-item ho-report" data-rep="${l.id}"><div style="flex:1"><b>${esc(personName(l.user_id))}</b> रजेवर: ${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''}
+        ${l.report_back_note ? `<div class="reason">त्यांनी रिपोर्ट परत पाठवला: ${esc(l.report_back_note)}</div>` : ''}
+        ${workList(l).map((t, i) => repRow(i, esc(t), (l.report_items || [])[i])).join('')}
+        <div class="rep-extra"></div><button class="btn btn-ghost btn-sm" type="button" data-addx>+ नवीन काम / Extra task</button></div>
+        <div class="ho-act"><button class="btn btn-gold btn-sm" type="submit">Submit report / सबमिट</button></div></form>`).join('')}</div>` : '');
+    if (!mine.length) return dueHTML;
+    return dueHTML + `<div class="card handover"><div class="card-head"><h3>🤝 Work handover for you / तुमच्याकडे काम (${mine.length})</h3></div>
+      ${mine.map(l => `<div class="ho-item"><div><b>${esc(personName(l.user_id))}</b> रजेवर: ${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''} ${l.is_late ? '<span class="badge b-rejected">उशिरा अर्ज</span>' : ''}
+        <div class="ho-work">${workListHTML(l)}</div></div>
+        <div class="ho-act"><button class="btn btn-green btn-sm" data-hook="${l.id}">✔ Accept / स्वीकारतो</button><button class="btn btn-ghost btn-sm" data-hono="${l.id}">Can't take / नाही</button></div></div>`).join('')}</div>`;
+  }
+  function handoverClick(e) {
+    const ok = e.target.closest('[data-hook]'), no = e.target.closest('[data-hono]');
+    if (!ok && !no) return false;
+    const id = (ok || no).dataset[ok ? 'hook' : 'hono'];
+    modal(ok ? 'काम स्वीकारायचं?' : 'काम घेता येत नाही', `<form class="form" id="hof"><div class="field full"><label>${ok ? 'Note (optional)' : 'Reason / कारण'}</label><input class="input" name="n" ${ok ? '' : 'required'}></div>
+      <div class="form-actions"><button class="btn ${ok ? 'btn-green' : 'btn-red'}" type="submit">${ok ? 'Accept handover' : 'Decline'}</button></div></form>`, (w, close) => {
+      const f = $('#hof', w); f.addEventListener('submit', ev => { ev.preventDefault(); busy(f.querySelector('button'), async () => {
+        const { error } = await S.sb.rpc('leave_handover', { p_id: Number(id), p_accept: !!ok, p_note: f.elements.n.value.trim() || null });
+        if (error) return fail(error);
+        toast(ok ? 'स्वीकारलं ✔ अर्ज आता Admin कडे गेला' : 'नाकारलं. त्यांची रजा होणार नाही असं त्यांना कळवलं.', 'ok'); close(); await loadData(); route(); }); });
+    });
+    return true;
+  }
+
+  const repRow = (i, label, prev) => `<div class="rep-row"><div class="rep-task">${label === null ? `<input class="input" name="x${i}" placeholder="नवीन काम (रजेच्या काळात आलेलं)">` : `${i + 1}. ${label}`}</div>
+    <div class="seg"><label><input type="radio" name="d${i}" value="1" ${prev && prev.done ? 'checked' : ''}> ✅ डन</label><label><input type="radio" name="d${i}" value="0" ${prev && !prev.done ? 'checked' : ''}> ⏳ पेंडिंग</label></div>
+    <input class="input" name="r${i}" placeholder="Remark / शेरा (पेंडिंग असेल तर compulsory)" value="${esc((prev && prev.remark) || '')}"></div>`;
+  function bindReports() {
+    $$('form[data-rep]').forEach(f => {
+      f.querySelector('[data-addx]').onclick = () => { const n = f.querySelectorAll('.rep-row').length; f.querySelector('.rep-extra').insertAdjacentHTML('beforeend', repRow(n, null)); };
+    });
+    $$('[data-conf]').forEach(b => b.onclick = () => confirmReport(b.dataset.conf, b.dataset.ok === '1'));
+    $$('form[data-rep]').forEach(f => f.addEventListener('submit', e => {
+      e.preventDefault();
+      const l = S.leaves.find(x => String(x.id) === f.dataset.rep);
+      const items = [];
+      const n = f.querySelectorAll('.rep-row').length, base = workList(l);
+      for (let i = 0; i < n; i++) {
+        const extra = i >= base.length, t = extra ? f.elements['x' + i].value.trim() : base[i];
+        if (extra && !t) continue;
+        const d = f.querySelector(`[name=d${i}]:checked`), rm = f.elements['r' + i].value.trim();
+        if (!d) return toast(`काम ${i + 1}: डन / पेंडिंग निवडा`, 'err');
+        if (d.value === '0' && !rm) return toast(`काम ${i + 1}: पेंडिंग असेल तर शेरा लिहा`, 'err');
+        items.push(extra ? { task: t, done: d.value === '1', remark: rm || null, extra: true } : { task: t, done: d.value === '1', remark: rm || null });
+      }
+      busy(f.querySelector('button[type=submit]'), async () => {
+        const { error } = await S.sb.rpc('leave_report', { p_id: l.id, p_items: items });
+        if (error) return fail(error);
+        toast('रिपोर्ट सबमिट ✔ आता तो confirm साठी त्यांच्याकडे गेला', 'ok'); await loadData(); route();
+      });
+    }));
+  }
+
+  function confirmReport(id, ok) {
+    modal(ok ? 'Status confirm करायचा?' : 'रिपोर्ट परत पाठवा', `<form class="form" id="crf">${ok ? '<p>Confirm केल्यावर रजा Admin कडे फायनल मंजुरीसाठी जाईल.</p>' : '<div class="field full"><label>काय दुरुस्त करायचं / What to correct</label><input class="input" name="n" required></div>'}
+      <div class="form-actions"><button class="btn ${ok ? 'btn-green' : 'btn-red'}" type="submit">${ok ? 'Confirm' : 'Send back'}</button></div></form>`, (w, close) => {
+      const f = $('#crf', w); f.addEventListener('submit', ev => { ev.preventDefault(); busy(f.querySelector('button'), async () => {
+        const { error } = await S.sb.rpc('leave_report_confirm', { p_id: Number(id), p_ok: ok, p_note: ok ? null : f.elements.n.value.trim() });
+        if (error) return fail(error);
+        toast(ok ? 'Confirm ✔ आता Admin कडे फायनल मंजुरीसाठी' : 'रिपोर्ट परत पाठवला', 'ok'); close(); await loadData(); route(); }); });
+    });
+  }
+
   function bindLeaveForm() {
     const f = $('#lvForm'); if (!f) return;
     const el = f.elements;
@@ -1246,11 +1354,13 @@
     f.addEventListener('submit', e => {
       e.preventDefault();
       if (el.to.value < el.from.value) return toast('To date is before From date', 'err');
+      if (!el.alt.value) return toast('Choose who will handle your work / काम कोण पाहणार ते निवडा', 'err');
+      if (!el.work.value.trim()) return toast('Write the pending work list / बाकी कामं लिहा', 'err');
       const late = el.from.value < today();
       const go = () => busy(f.querySelector('button[type=submit]'), async () => {
-        const { error } = await S.sb.from('leave_requests').insert({ user_id: S.me.id, from_date: el.from.value, to_date: el.to.value, leave_type: el.type.value, reason: el.reason.value.trim() });
+        const { error } = await S.sb.from('leave_requests').insert({ user_id: S.me.id, from_date: el.from.value, to_date: el.to.value, leave_type: el.type.value, reason: el.reason.value.trim(), alternate_user: el.alt.value, pending_work: el.work.value.trim() });
         if (error) return fail(error);
-        toast(late ? 'उशिरा अर्ज पाठवला. Admin कडे वेगळा दिसेल.' : 'Leave applied ✔ अर्ज पाठवला', 'ok'); await loadData(); route();
+        toast(late ? 'उशिरा अर्ज पाठवला. आधी सहकाऱ्याकडे, मग Admin कडे वेगळा दिसेल.' : 'अर्ज पाठवला ✔ आधी सहकाऱ्याकडे स्वीकृतीसाठी गेला', 'ok'); await loadData(); route();
       });
       if (!late) return go();
       modal('उशिरा अर्ज', `<p class="reason" style="font-size:15px">⚠ ${esc(LATE_WARN)}</p><div class="form-actions"><button class="btn btn-ghost" data-close>Back</button><button class="btn btn-gold" data-ok>तरीही पाठवा</button></div>`,
@@ -1262,10 +1372,12 @@
     const pend = S.leaves.filter(l => l.status === 'pending').sort((a, b) => (b.is_late - a.is_late) || a.from_date.localeCompare(b.from_date));
     const done = S.leaves.filter(l => l.status !== 'pending').sort((a, b) => b.from_date.localeCompare(a.from_date)).slice(0, 40);
     const row = (l, act) => `<tr><td><b>${esc(personName(l.user_id))}</b></td><td>${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''}<div class="sub">applied ${esc(fmtDate(l.created_at))}</div></td>
-      <td>${esc((LV_TYPES[l.leave_type] || '').split(' / ')[0])}</td><td class="num">${lvDays(l)}</td><td>${esc(l.reason)}${l.reject_reason ? `<div class="reason">${esc(l.reject_reason)}</div>` : ''}${l.approve_note ? `<div class="sub muted">${esc(l.approve_note)}</div>` : ''}</td>
-      <td>${lvBadge(l)}</td><td>${act ? `<button class="btn btn-green btn-sm" data-lvok="${l.id}">Approve</button> <button class="btn btn-red btn-sm" data-lvno="${l.id}">Reject</button>` : ''}</td></tr>`;
-    const head = '<thead><tr><th>Name</th><th>Dates</th><th>Type</th><th class="num">Days</th><th>Reason</th><th>Status</th><th></th></tr></thead>';
+      <td>${esc((LV_TYPES[l.leave_type] || '').split(' / ')[0])}</td><td class="num">${lvDays(l)}</td><td>${esc(l.reason)}${l.alternate_user ? `<div class="ho-admin"><div><b>Covering / काम पाहणार:</b> ${esc(personName(l.alternate_user))}</div><div class="sub">Handed-over work / दिलेली कामं:</div>${workListHTML(l)}${l.report_at ? `<div class="sub"><b>Handover report</b> (${esc(fmtDateTime(l.report_at))}):</div>${reportHTML(l)}` : ''}</div>` : ''}${l.reject_reason ? `<div class="reason">${esc(l.reject_reason)}</div>` : ''}${l.approve_note ? `<div class="sub muted">${esc(l.approve_note)}</div>` : ''}</td>
+      <td>${lvBadge(l)}${stepsHTML(l)}</td><td>${act === 'final' ? `<button class="btn btn-green btn-sm" data-lvfinal="${l.id}">Final approve</button>` : act ? (l.handover_status === 'accepted' ? `<button class="btn btn-green btn-sm" data-lvok="${l.id}">Approve</button> ` : '<span class="sub muted">सहकाऱ्याची वाट</span> ') + `<button class="btn btn-red btn-sm" data-lvno="${l.id}">Reject</button>` : ''}</td></tr>`;
+    const head = '<thead><tr><th>On leave / रजेवर</th><th>Dates</th><th>Type</th><th class="num">Days</th><th>Reason</th><th>Status</th><th></th></tr></thead>';
     return `${pend.some(l => l.is_late) ? `<div class="notice" style="margin-bottom:12px">⚠ ${pend.filter(l => l.is_late).length} उशिरा अर्ज: रजा आधीच घेतली गेली. मंजुरी देताना टीप लिहावी लागते. मंजुरी होईपर्यंत त्या दिवसांचा पगार थांबवता येतो.</div>` : ''}
+      ${(() => { const rp = S.leaves.filter(reportDue); return rp.length ? `<div class="notice" style="margin-bottom:12px">📝 ${rp.length} हँडओव्हर रिपोर्ट बाकी: ${rp.map(l => `${esc(personName(l.alternate_user))} (${esc(personName(l.user_id))} च्या रजेचा)`).join(', ')}. रिपोर्ट येईपर्यंत ती रजा हजेरीत "रिपोर्ट बाकी" दिसते.</div>` : ''; })()}
+      ${(() => { const fd = S.leaves.filter(finalDue); return fd.length ? `<h3 style="margin:0 0 8px">Final approval / फायनल मंजुरी (${fd.length})</h3><div class="table-wrap" style="margin-bottom:16px"><table>${head}<tbody>${fd.map(l => row(l, 'final')).join('')}</tbody></table></div>` : ''; })()}
       <h3 style="margin:0 0 8px">Waiting for approval (${pend.length})</h3>
       <div class="table-wrap"><table>${head}<tbody>${pend.map(l => row(l, true)).join('') || emptyRow(7, 'No pending leave')}</tbody></table></div>
       <h3 style="margin:18px 0 8px">Recent decisions</h3>
@@ -1286,8 +1398,21 @@
       }); });
     });
   }
-  // late leave still pending in a pay cycle → pay may be held
-  const payHold = (uid, from, to) => S.leaves.some(l => l.user_id === uid && l.is_late && l.status === 'pending' && l.from_date <= to && l.to_date >= from);
+  function finalApproveLeave(id) {
+    const l = S.leaves.find(x => String(x.id) === String(id));
+    modal(`Final approval · ${personName(l.user_id)}`, `<p>${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''} · ${esc((LV_TYPES[l.leave_type] || '').split(' / ')[0])} · काम पाहणार: <b>${esc(personName(l.alternate_user))}</b></p>
+      <div class="sub">कामांचा status (${esc(personName(l.user_id))} ने confirm केला):</div>${reportHTML(l)}
+      <p class="muted">फायनल मंजुरीनंतर ही रजा हजेरीत मंजूर रजा धरली जाईल, पगारावर परिणाम नाही.</p>
+      <div class="form-actions"><button class="btn btn-ghost" data-close>Back</button><button class="btn btn-green" data-ok>Final approve</button></div>`, (w, close) => {
+      $('[data-ok]', w).onclick = e => busy(e.currentTarget, async () => {
+        const { error } = await S.sb.from('leave_requests').update({ final_approved_at: new Date().toISOString() }).eq('id', l.id);
+        if (error) return fail(error);
+        toast('फायनल मंजुरी ✔ रजा हजेरीत पक्की झाली', 'ok'); close(); await loadData(); route();
+      });
+    });
+  }
+  // late leave still pending, or leave whose process is not complete, in a pay cycle → pay may be held
+  const payHold = (uid, from, to) => S.leaves.some(l => l.user_id === uid && l.from_date <= to && l.to_date >= from && ((l.is_late && l.status === 'pending') || (l.status === 'approved' && !l.final_approved_at)));
 
   // =====================================================================
   //  STATIONERY REQUESTS / स्टेशनरी
@@ -1578,9 +1703,10 @@
   const ATT = Object.assign({ OFFICE_START: '10:00', OFFICE_END: '19:00', LATE_FROM: '10:15:00', HALF_DAY_HOURS: 4, WEEKLY_OFF: [0], CYCLE_START_DAY: 26, ASK_LOCATION: true }, C.ATTENDANCE || {});
   const ATT_STATUS = {
     present: 'Present / हजर', half_day: 'Half day / अर्धा दिवस', paid_leave: 'Paid leave / पगारी रजा',
-    unpaid_leave: 'Unpaid leave / बिनपगारी रजा', absent: 'Absent / गैरहजर', holiday: 'Holiday / सुट्टी'
+    unpaid_leave: 'Unpaid leave / बिनपगारी रजा', absent: 'Absent / गैरहजर', holiday: 'Holiday / सुट्टी',
+    leave_pending: 'Leave, process pending / रजा (प्रलंबित)'
   };
-  const ATT_BADGE = { present: 'approved', half_day: 'pending', paid_leave: 'paid', unpaid_leave: 'due', absent: 'rejected', holiday: 'type' };
+  const ATT_BADGE = { present: 'approved', half_day: 'pending', paid_leave: 'paid', unpaid_leave: 'due', absent: 'rejected', holiday: 'type', leave_pending: 'due' };
   const attBadge = s => `<span class="badge b-${ATT_BADGE[s] || 'type'}">${esc((ATT_STATUS[s] || s).split(' / ')[0])}</span>`;
   const isoLocal = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
   const hhmm = ts => ts ? new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }) : '';
@@ -1621,7 +1747,7 @@
     const wd = workingDays(from, to);
     const seen = new Set(rows.map(r => r.att_date));
     return {
-      rows, working: wd.length, present: c('present'), half: c('half_day'), paid: c('paid_leave'), unpaid: c('unpaid_leave'),
+      rows, working: wd.length, present: c('present'), half: c('half_day'), paid: c('paid_leave'), unpaid: c('unpaid_leave'), lvRep: c('leave_pending'),
       absent: c('absent'), holiday: c('holiday'), outside: rows.filter(r => r.check_in && r.work_mode === 'outside').length, regoff: rows.filter(r => r.check_in && r.work_mode === 'reg_office').length, late: rows.filter(r => r.status === 'present' && isLate(r)).length,
       noEntry: wd.filter(d => !seen.has(d)).length, missedOut: rows.filter(r => r.check_in && !r.check_out && r.att_date < today()).length
     };
@@ -1816,8 +1942,8 @@
     };
     $('#aCycle').addEventListener('input', draw);
     draw();
-    if (!S.statMissing) { $('#view').insertAdjacentHTML('beforeend', leaveCardHTML()); bindLeaveForm(); }
-    bindPunch($('#view'));
+    if (!S.statMissing) { $('#view').insertAdjacentHTML('afterbegin', handoverCardHTML()); $('#view').insertAdjacentHTML('beforeend', leaveCardHTML()); bindLeaveForm(); bindReports(); }
+    $('#view').onclick = e => { if (handoverClick(e)) return; punchClick(e); };
   }
 
   function adminAttendance() {
@@ -1863,14 +1989,14 @@
         const c = cycleRange(back);
         const list = activePeople().map(p => ({ p, s: attSummary(p.id, c.from, c.to) }));
         $('#aBody').innerHTML = `<p class="muted" style="margin:0 0 10px">Pay cycle ${esc(c.label)} · weekly off: Sunday · office ${ATT.OFFICE_START}–${ATT.OFFICE_END} · late mark from ${ATT.LATE_FROM.slice(0, 5)} · पगार स्लिपसाठी हेच आकडे वापरता येतील.</p>
-          <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Working days</th><th class="num">Present</th><th class="num">Reg. office</th><th class="num">Outside</th><th class="num">Half day</th><th class="num">Paid leave</th><th class="num">Unpaid leave</th><th class="num">Absent</th><th class="num">Holiday</th><th class="num">Late marks</th><th class="num">No entry</th></tr></thead>
-          <tbody>${list.map(({ p, s }) => `<tr><td><b>${esc(p.full_name || p.email)}</b>${s.missedOut ? `<div class="reason">${s.missedOut} day(s) without check-out</div>` : ''}${payHold(p.id, c.from, c.to) ? '<div class="reason">⚠ उशिरा रजा अर्ज प्रलंबित: पगार थांबवा</div>' : ''}</td>
-            <td class="num">${s.working}</td><td class="num">${s.present}</td><td class="num">${s.regoff}</td><td class="num">${s.outside}</td><td class="num">${s.half}</td><td class="num">${s.paid}</td><td class="num">${s.unpaid}</td>
+          <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Working days</th><th class="num">Present</th><th class="num">Reg. office</th><th class="num">Outside</th><th class="num">Half day</th><th class="num">Paid leave</th><th class="num">Unpaid leave</th><th class="num">Leave pending</th><th class="num">Absent</th><th class="num">Holiday</th><th class="num">Late marks</th><th class="num">No entry</th></tr></thead>
+          <tbody>${list.map(({ p, s }) => `<tr><td><b>${esc(p.full_name || p.email)}</b>${s.missedOut ? `<div class="reason">${s.missedOut} day(s) without check-out</div>` : ''}${payHold(p.id, c.from, c.to) ? '<div class="reason">⚠ रजा प्रक्रिया अपूर्ण (उशिरा अर्ज / फायनल मंजुरी बाकी): पगार थांबवा</div>' : ''}</td>
+            <td class="num">${s.working}</td><td class="num">${s.present}</td><td class="num">${s.regoff}</td><td class="num">${s.outside}</td><td class="num">${s.half}</td><td class="num">${s.paid}</td><td class="num">${s.unpaid}</td><td class="num">${s.lvRep}</td>
             <td class="num">${s.absent}</td><td class="num">${s.holiday}</td><td class="num">${s.late}</td><td class="num">${s.noEntry ? `<b style="color:var(--red)">${s.noEntry}</b>` : 0}</td></tr>`).join('') || emptyRow(12, 'No team members')}</tbody></table></div>`;
         $('#aCycle').addEventListener('input', e => { back = +e.target.value; draw(); });
         $('#aCsv').onclick = () => downloadCSV(`attendance_summary_${c.from}_to_${c.to}.csv`, [
-          ['Name', 'Email', 'Cycle from', 'Cycle to', 'Working days', 'Present', 'Reg. office days', 'Outside days', 'Half day', 'Paid leave', 'Unpaid leave', 'Absent', 'Holiday', 'Late marks', 'No entry'],
-          ...list.map(({ p, s }) => [p.full_name, p.email, c.from, c.to, s.working, s.present, s.regoff, s.outside, s.half, s.paid, s.unpaid, s.absent, s.holiday, s.late, s.noEntry])]);
+          ['Name', 'Email', 'Cycle from', 'Cycle to', 'Working days', 'Present', 'Reg. office days', 'Outside days', 'Half day', 'Paid leave', 'Unpaid leave', 'Leave pending', 'Absent', 'Holiday', 'Late marks', 'No entry'],
+          ...list.map(({ p, s }) => [p.full_name, p.email, c.from, c.to, s.working, s.present, s.regoff, s.outside, s.half, s.paid, s.unpaid, s.lvRep, s.absent, s.holiday, s.late, s.noEntry])]);
         $('#aCsvDays').onclick = () => downloadCSV(`attendance_days_${c.from}_to_${c.to}.csv`, [
           ['Date', 'Name', 'Check in', 'Check out', 'Hours', 'Late', 'Early leave', 'Place', 'Photo time', 'Photo/time mismatch', 'Status', 'Note', 'In location', 'Out location'],
           ...S.attendance.filter(a => a.att_date >= c.from && a.att_date <= c.to).sort((a, b) => a.att_date.localeCompare(b.att_date))
@@ -1878,12 +2004,14 @@
               ATT_STATUS[r.status] || r.status, r.note || '', r.in_lat != null ? `${r.in_lat},${r.in_lng}` : '', r.out_lat != null ? `${r.out_lat},${r.out_lng}` : ''])]);
       }
     };
+    if (!S.statMissing) { $('#view').insertAdjacentHTML('afterbegin', handoverCardHTML()); bindReports(); }
     $('#view').onclick = e => {
-      if (punchClick(e)) return;
+      if (punchClick(e) || handoverClick(e)) return;
       const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); return; }
       const ed = e.target.closest('[data-edit]'); if (ed) editAttendance(ed.dataset.edit, day);
       const lo = e.target.closest('[data-lvok]'); if (lo) decideLeave(lo.dataset.lvok, true);
       const ln = e.target.closest('[data-lvno]'); if (ln) decideLeave(ln.dataset.lvno, false);
+      const lf = e.target.closest('[data-lvfinal]'); if (lf) finalApproveLeave(lf.dataset.lvfinal);
       const lg = e.target.closest('[data-log]'); if (lg) modal(`${personName(lg.dataset.log)} · ${fmtDate(day)}`, logHTML(dayLog(lg.dataset.log, day)), mw => { mw.onclick = ev2 => { const ph = ev2.target.closest('[data-attphoto]'); if (ph) openBill(ph.dataset.attphoto); }; });
     };
     draw();
