@@ -1026,6 +1026,13 @@
 
   // ---------- home dashboard: greeting, four sections, what needs attention ----------
   // today's attendance for the whole team: Admin reads it from attendance, everyone else from team_today()
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-attgrp]');
+    if (!t) { const ph = e.target.closest('.dash-att2 [data-attphoto]'); if (ph) { e.stopPropagation(); openBill(ph.dataset.attphoto); } return; }
+    const box = t.closest('.dash-att2'), open = t.classList.contains('on');
+    $$('.da-st', box).forEach(x => x.classList.remove('on')); $$('.da-list', box).forEach(x => { x.hidden = true; });
+    if (!open) { t.classList.add('on'); const l = box.querySelector(`[data-attlist="${t.dataset.attgrp}"]`); if (l) l.hidden = false; }
+  });
   function teamAttCardHTML() {
     const admin = isAdmin(), d = today(), ppl = attPeople();
     const rows = ppl.map(p => ({ p, r: admin ? attRow(p.id, d) : (S.teamToday || []).find(x => x.user_id === p.id) }));
@@ -1036,16 +1043,13 @@
     const absent = rows.filter(x => (!x.r || (x.r.status === 'absent' && !x.r.check_in)) && !wOff.includes(x));
     const leaveOnly = off.filter(x => x.r.status !== 'absent');
     const pct = ppl.length ? Math.round(inn.length * 100 / ppl.length) : 0;
-    return `<div class="card dash-att"><div class="card-head"><h3>Today's attendance / आजची हजेरी</h3>${admin ? '<a href="#attendance">Open →</a>' : ''}</div>
-            <div class="ring" style="--p:${pct}"><div><b>${inn.length}</b><span>of ${ppl.length}</span></div></div>
-            <div class="att-legend">
-              <div><span class="dot g"></span>Present / हजर <b>${inn.length}</b> ${chips(inn, 'g')}</div>
-              <div><span class="dot a"></span>Late <b>${late.length}</b> ${chips(late, 'a')}</div>
-              <div><span class="dot b"></span>Outside / reg. office <b>${out.length}</b> ${chips(out, 'b')}</div>
-              <div><span class="dot v"></span>On leave <b>${leaveOnly.length}</b> ${chips(leaveOnly, 'v')}</div>
-              <div><span class="dot c"></span>Weekly off / साप्ताहिक सुट्टी <b>${wOff.length}</b> ${chips(wOff, 'c')}</div>
-              <div><span class="dot r"></span>Absent / not marked <b>${absent.length}</b> ${chips(absent, 'r')}</div>
-            </div></div>`;
+    const grp = [['g', 'हजर', 'Present', inn], ['a', 'उशिरा', 'Late', late], ['b', 'बाहेर', 'Outside', out], ['v', 'रजा', 'Leave', leaveOnly], ['c', 'सुट्टी', 'Weekly off', wOff], ['r', 'गैरहजर', 'Absent', absent]];
+    return `<div class="dash-att2"><div class="card da-card"><div class="da-top">
+        <div class="ring sm" style="--p:${pct}"><div><b>${inn.length}</b><span>/ ${ppl.length}</span></div></div>
+        <div class="da-head"><h3>Today's attendance</h3><span class="muted">आजची हजेरी · ${pct}% हजर · नावं पाहायला आकड्यावर दाबा</span></div>
+        ${admin ? '<a class="da-open" href="#attendance">Open →</a>' : ''}</div>
+      <div class="da-stats">${grp.map(([c, mr, en, list]) => `<button type="button" class="da-st ${c}${list.length ? '' : ' zero'}" data-attgrp="${c}"><b>${list.length}</b><span>${mr}</span><small>${en}</small></button>`).join('')}</div></div>
+      ${grp.map(([c, mr, en, list]) => `<div class="da-list" data-attlist="${c}" hidden><div class="da-lh">${mr} / ${en}</div>${chips(list, c)}</div>`).join('')}</div>`;
   }
 
   function dashTopHTML() {
