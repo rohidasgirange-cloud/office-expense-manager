@@ -202,7 +202,7 @@
     S.sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
 
     S.sb.auth.onAuthStateChange((evt) => {
-      if (evt === 'SIGNED_OUT') { S.user = null; S.me = null; renderLogin(); }
+      if (evt === 'SIGNED_OUT') { S.user = null; S.me = null; const ef = document.getElementById('epFull'); if (ef) ef.remove(); renderLogin(); }
       if (evt === 'PASSWORD_RECOVERY') setTimeout(() => changePassword(true), 300);
     });
     window.addEventListener('hashchange', route);
@@ -220,6 +220,7 @@
     renderShell();
     try { await loadData(); } catch (e) { fail(e); }
     route();
+    startNoticeWatch();
   }
 
   function renderSetupNeeded() {
@@ -523,17 +524,70 @@
       ${un.slice(0, 3).map(n => `<div class="nb-item${n.important ? ' imp' : ''}"><div><b>${esc(n.title)}</b>${n.body ? `<div class="nb-body">${esc(n.body)}</div>` : ''}<div class="sub muted">${esc(fmtDateTime(n.created_at))}</div></div>
         <button class="btn btn-gold btn-sm" data-nbread="${n.id}">✔ वाचलं</button></div>`).join('')}</div>`;
   }
-  async function markNoticeRead(id) {
+  async function markNoticeRead(id, quiet) {
     const { error } = await S.sb.from('notice_reads').insert({ notice_id: Number(id), user_id: S.me.id });
     if (error && !/duplicate|already/i.test(error.message || '')) return fail(error);
-    toast('वाचलं ✔', 'ok'); await loadData(); route();
+    if (!quiet) { toast('वाचलं ✔', 'ok'); await loadData(); route(); }
+  }
+
+  // New notice → pops up by itself for everyone (live while the app is open, and on the next open).
+  // It stays until the person presses "Read / वाचलं".
+  S.nbLater = S.nbLater || new Set();
+  function popupNotices() {
+    if (!S.me || S.nbMissing || $('#nbPop') || $('#epFull')) return;
+    const n = unreadNotices().filter(x => !S.nbLater.has(String(x.id)))
+      .sort((a, b) => (b.important - a.important) || String(a.created_at).localeCompare(String(b.created_at)))[0];
+    if (!n) return;
+    const left = unreadNotices().length;
+    const close = modal(n.important ? '📢 महत्त्वाची सूचना' : '📢 नवीन सूचना', `<div id="nbPop" class="nb-pop${n.important ? ' imp' : ''}">
+        <h3>${esc(n.title)}</h3>${n.body ? `<div class="nb-body">${esc(n.body)}</div>` : ''}
+        <div class="sub muted">${esc(personName(n.created_by))} · ${esc(fmtDateTime(n.created_at))}${left > 1 ? ` · अजून ${left - 1} सूचना` : ''}</div>
+        <div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" data-later>नंतर</button><button class="btn btn-gold" type="button" data-read>✔ Read / वाचलं</button></div></div>`,
+      w => {
+        $('[data-read]', w).onclick = e => busy(e.currentTarget, async () => {
+          await markNoticeRead(n.id, true);
+          S.noticeReads.push({ notice_id: n.id, user_id: S.me.id, read_at: new Date().toISOString() });
+          close(); updateBadges(); toast('वाचलं ✔', 'ok');
+          if (['dashboard', 'notices'].includes((location.hash || '#dashboard').slice(1))) route();
+          setTimeout(popupNotices, 300);
+        });
+        // closing without "Read" only hides it until the app is opened again
+        const later = () => { S.nbLater.add(String(n.id)); };
+        $('[data-later]', w).onclick = () => { later(); close(); setTimeout(popupNotices, 300); };
+        w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-close]')) later(); });
+      });
+  }
+  async function checkNewNotices() {
+    if (!S.me || S.nbMissing || document.hidden) return;
+    try {
+      const [nb, nr] = await Promise.all([fetchAll('notices', [['id', false]]), fetchAll('notice_reads', [['notice_id', false]])]);
+      const had = new Set((S.notices || []).map(n => String(n.id)));
+      S.notices = nb; S.noticeReads = nr;
+      if (nb.some(n => !had.has(String(n.id)))) {
+        try { const { data: nt } = await S.sb.from('notifications').select('*').order('id', { ascending: false }).range(0, 49); S.notes = nt || S.notes; } catch (e) { /* keep old list */ }
+        if ((location.hash || '#dashboard').slice(1) === 'notices') route();
+      }
+      updateBadges(); popupNotices();
+    } catch (e) { /* offline: try again next time */ }
+  }
+  function startNoticeWatch() {
+    popupNotices();
+    if (S.nbTimer) return;
+    S.nbTimer = setInterval(checkNewNotices, 30000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewNotices(); });
+    try {
+      if (S.sb.channel) S.nbChannel = S.sb.channel('notices-live')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notices' }, () => setTimeout(checkNewNotices, 500))
+        .subscribe();
+    } catch (e) { /* the 30-second check still works */ }
   }
   function viewNotices() {
-    setTitle('Notice board / सूचना फलक', isAdmin() ? 'सूचना टाका · कोणी वाचली ते पाहा' : 'ऑफिसच्या सूचना');
+    setTitle('Notice board / सूचना फलक', 'सूचना टाका · सगळ्यांना लगेच दिसेल');
     if (S.nbMissing) { $('#view').innerHTML = '<div class="card"><p class="muted">Run notices.sql in Supabase first.</p></div>'; return; }
     const ppl = activePeople();
-    const list = S.notices.filter(n => isAdmin() || n.active).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-    $('#view').innerHTML = `${isAdmin() ? `<div class="card"><div class="card-head"><h3>New notice / नवीन सूचना</h3><span class="hint">सगळ्यांना लगेच notification जाईल</span></div>
+    const mineOrAdmin = n => isAdmin() || n.created_by === S.me.id;
+    const list = S.notices.filter(n => mineOrAdmin(n) || n.active).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    $('#view').innerHTML = `${true ? `<div class="card"><div class="card-head"><h3>New notice / नवीन सूचना</h3><span class="hint">सगळ्यांना लगेच पॉपअप आणि notification जाईल</span></div>
       <form class="form" id="nbForm"><div class="field full"><label>Title / विषय</label><input class="input" name="title" required placeholder="e.g. उद्या ऑफिस 11 वाजता उघडेल"></div>
         <div class="field full"><label>Details / सविस्तर</label><textarea class="input" name="body" rows="3"></textarea></div>
         <div class="field"><label><input type="checkbox" name="imp"> Important / महत्त्वाची</label></div>
@@ -542,9 +596,9 @@
       ${list.map(n => { const reads = S.noticeReads.filter(r => String(r.notice_id) === String(n.id)); const notRead = ppl.filter(p => p.id !== n.created_by && !reads.some(r => r.user_id === p.id));
         return `<div class="nb-item${n.important ? ' imp' : ''}${n.active ? '' : ' off'}"><div style="flex:1"><b>${n.important ? '📢 ' : ''}${esc(n.title)}</b>${n.active ? '' : ' <span class="badge b-nobill">काढली</span>'}
           ${n.body ? `<div class="nb-body">${esc(n.body)}</div>` : ''}<div class="sub muted">${esc(fmtDateTime(n.created_at))} · ${esc(personName(n.created_by))}</div>
-          ${isAdmin() ? `<div class="sub">✔ वाचली: ${reads.length} / ${ppl.filter(p => p.id !== n.created_by).length}${notRead.length ? ` · <span class="reason" style="display:inline">बाकी: ${notRead.map(p => esc(realName(p) || p.email)).join(', ')}</span>` : ' · सगळ्यांनी वाचली'}</div>` : ''}</div>
-          <div>${!isAdmin() || n.created_by !== S.me.id ? (isRead(n.id, S.me.id) ? '<span class="badge b-paid">वाचलं ✔</span>' : `<button class="btn btn-gold btn-sm" data-nbread="${n.id}">✔ वाचलं</button>`) : ''}
-            ${isAdmin() ? ` <button class="btn btn-ghost btn-sm" data-nbtoggle="${n.id}">${n.active ? 'काढा' : 'परत लावा'}</button>` : ''}</div></div>`; }).join('') || '<p class="muted">अजून सूचना नाही.</p>'}</div>`;
+          ${mineOrAdmin(n) ? `<div class="sub">✔ वाचली: ${reads.length} / ${ppl.filter(p => p.id !== n.created_by).length}${notRead.length ? ` · <span class="reason" style="display:inline">बाकी: ${notRead.map(p => esc(realName(p) || p.email)).join(', ')}</span>` : ' · सगळ्यांनी वाचली'}</div>` : ''}</div>
+          <div>${n.created_by !== S.me.id ? (isRead(n.id, S.me.id) ? '<span class="badge b-paid">वाचलं ✔</span>' : `<button class="btn btn-gold btn-sm" data-nbread="${n.id}">✔ वाचलं</button>`) : ''}
+            ${mineOrAdmin(n) ? ` <button class="btn btn-ghost btn-sm" data-nbtoggle="${n.id}">${n.active ? 'काढा' : 'परत लावा'}</button>` : ''}</div></div>`; }).join('') || '<p class="muted">अजून सूचना नाही.</p>'}</div>`;
     const f = $('#nbForm');
     if (f) f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
       const { error } = await S.sb.from('notices').insert({ title: f.elements.title.value.trim(), body: f.elements.body.value.trim() || null, important: f.elements.imp.checked });
@@ -579,7 +633,8 @@
   }
   const EP_FIELDS = [
     ['full_name', 'Full name / पूर्ण नाव', 'text', true], ['dob', 'Date of birth / जन्मतारीख', 'date', true],
-    ['mobile', 'Mobile / मोबाईल', 'tel', true], ['alt_mobile', 'Alternate mobile / दुसरा मोबाईल', 'tel', false],
+    ['mobile', 'Mobile / मोबाईल', 'tel', true], ['alt_mobile', 'Alternate mobile / दुसरा मोबाईल', 'tel', true],
+    ['email', 'Email ID / ईमेल', 'email', true],
     ['blood_group', 'Blood group / ब्लड ग्रुप', 'blood', true],
     ['pan_no', 'PAN number', 'text', true], ['aadhaar_no', 'Aadhaar number / आधार नंबर', 'text', true],
     ['emergency_name', 'Emergency contact name / इमर्जन्सी संपर्क नाव', 'text', true], ['emergency_relation', 'Relation / नातं', 'text', true],
@@ -599,9 +654,10 @@
     const e = epOf(uid) || {};
     const val = k => e[k] === null || e[k] === undefined ? '' : esc(String(e[k]));
     return `<form class="form" id="epForm">
-      ${EP_FIELDS.map(([k, l, t, req]) => `<div class="field"><label>${esc(l)}${req ? ' <span class="badge b-pending">Compulsory</span>' : ''}</label>${t === 'blood' ? `<select class="input" name="${k}"><option value="">Select…</option>${['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => `<option ${e[k] === b ? 'selected' : ''}>${b}</option>`).join('')}</select>` : `<input class="input" type="${t}" name="${k}" value="${k === 'full_name' && !e[k] ? esc(personName(uid)) : val(k)}" ${k === 'pan_no' ? 'placeholder="ABCDE1234F" style="text-transform:uppercase"' : ''}${k === 'aadhaar_no' ? 'placeholder="12 digits" inputmode="numeric"' : ''}>`}</div>`).join('')}
+      ${EP_FIELDS.map(([k, l, t, req]) => `<div class="field"><label>${esc(l)}${req ? ' <span class="badge b-pending">Compulsory</span>' : ''}</label>${t === 'blood' ? `<select class="input" name="${k}"><option value="">Select…</option>${['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => `<option ${e[k] === b ? 'selected' : ''}>${b}</option>`).join('')}</select>` : `<input class="input" type="${t}" name="${k}" value="${k === 'full_name' && !e[k] ? esc(realName(S.profiles[uid]) || '') : k === 'email' && !e[k] ? esc((S.profiles[uid] || {}).email || '') : val(k)}" ${k === 'full_name' ? 'placeholder="First and last name / नाव आणि आडनाव"' : ''}${t === 'tel' ? 'inputmode="numeric" maxlength="10" placeholder="10 digits"' : ''} ${k === 'pan_no' ? 'placeholder="ABCDE1234F" style="text-transform:uppercase"' : ''}${k === 'aadhaar_no' ? 'placeholder="12 digits" inputmode="numeric"' : ''}>`}</div>`).join('')}
       <div class="field"><label>PAN card copy / PAN कार्ड <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="pan_doc" accept="image/*,application/pdf">${e.pan_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="pan_doc_path">📄 Uploaded, view</button>' : ''}</div>
-      <div class="field"><label>Aadhaar card copy / आधार कार्ड <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="aadhaar_doc" accept="image/*,application/pdf">${e.aadhaar_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="aadhaar_doc_path">📄 Uploaded, view</button>' : ''}</div>
+      <div class="field"><label>Aadhaar front / आधार पुढची बाजू <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="aadhaar_doc" accept="image/*,application/pdf">${e.aadhaar_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="aadhaar_doc_path">📄 Uploaded, view</button>' : ''}</div>
+      <div class="field"><label>Aadhaar back / आधार मागची बाजू <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="aadhaar_back" accept="image/*,application/pdf">${e.aadhaar_back_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="aadhaar_back_path">📄 Uploaded, view</button>' : '<div class="sub muted">दोन्ही बाजू एकाच PDF मध्ये असतील तर पुढच्या बाजूत टाका.</div>'}</div>
       <div class="field full muted" style="font-size:12.5px">ही माहिती फक्त तुम्हाला आणि Admin ला दिसते. कागदपत्रं खाजगी ठिकाणी ठेवली जातात.</div>
       <div class="form-actions"><button class="btn btn-gold" type="submit">Save / सेव्ह करा</button></div></form>`;
   }
@@ -612,7 +668,10 @@
       const el = f.elements, row = { user_id: uid };
       EP_FIELDS.forEach(([k]) => { row[k] = el[k].value.trim() || null; });
       if (row.pan_no) row.pan_no = row.pan_no.toUpperCase();
-      for (const [inp, col, tag] of [['pan_doc', 'pan_doc_path', 'pan'], ['aadhaar_doc', 'aadhaar_doc_path', 'aadhaar']]) {
+      if (row.full_name && !/\S\s+\S/.test(row.full_name)) return toast('पूर्ण नाव टाका: नाव आणि आडनाव', 'err');
+      if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) return toast('Email ID बरोबर टाका', 'err');
+      for (const k of ['mobile', 'alt_mobile', 'emergency_mobile']) if (row[k] && !/^\d{10}$/.test(row[k].replace(/\D/g, ''))) return toast('मोबाईल नंबर 10 अंकी टाका', 'err');
+      for (const [inp, col, tag] of [['pan_doc', 'pan_doc_path', 'pan'], ['aadhaar_doc', 'aadhaar_doc_path', 'aadhaar'], ['aadhaar_back', 'aadhaar_back_path', 'aadhaar-back']]) {
         const file = el[inp].files && el[inp].files[0];
         if (!file) continue;
         if (file.size > 5 * 1024 * 1024) return toast('File 5 MB पेक्षा मोठी आहे', 'err');
@@ -630,6 +689,22 @@
       done ? done() : route();
     }); });
   }
+  // First login (or still incomplete): only this form shows, full screen, until it is saved complete.
+  function profileFirst() {
+    const old = $('#epFull');
+    if (!needsProfile()) { if (old) old.remove(); return false; }
+    if (old) return true;
+    const w = document.createElement('div');
+    w.id = 'epFull'; w.className = 'ep-full';
+    w.innerHTML = `<div class="ep-full-in"><div class="ep-full-head">${logoHTML()}<div><h2>Welcome to ${esc(C.BRAND)} 👋</h2>
+      <p>ॲप वापरायच्या आधी तुमची माहिती भरा. सगळी माहिती compulsory आहे. ती फक्त तुम्हाला आणि Admin ला दिसते.</p></div></div>
+      <div class="card">${profileFormHTML(S.me.id)}</div>
+      <div class="ep-full-foot"><button class="btn btn-ghost btn-sm" type="button" id="epLogout">Logout</button></div></div>`;
+    document.body.appendChild(w); fixLogos(w);
+    $('#epLogout', w).onclick = () => S.sb.auth.signOut();
+    bindProfileForm(S.me.id, () => { if (epDone(S.me.id)) { w.remove(); route(); popupNotices(); } else { w.remove(); profileFirst(); } });
+    return true;
+  }
   function myProfile(uid) {
     setTitle('My details / माझी माहिती', 'फक्त तुम्ही आणि Admin पाहू शकता');
     $('#view').innerHTML = `${epDone(uid) ? '<div class="notice att-strip">✔ तुमची माहिती पूर्ण आहे.</div>' : '<div class="notice att-strip" style="border-color:#f59e0b">⚠ ही माहिती पूर्ण केल्याशिवाय हजेरी लागणार नाही, आणि रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.</div>'}
@@ -642,11 +717,11 @@
     const pend = ppl.filter(p => !epDone(p.id));
     $('#view').innerHTML = `<div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'हजेरी, रजा, खर्च बंद', 'red')}</div>
       <div class="card"><div class="card-head"><h3>Employees / कर्मचारी</h3>${pend.length ? `<button class="btn btn-gold btn-sm" id="epRemindAll">🔔 Remind all pending (${pend.length})</button>` : ''}</div>
-      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile</th><th>PAN</th><th>Aadhaar</th><th>Blood</th><th>Emergency contact</th><th>Status</th><th></th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile / Email</th><th>PAN</th><th>Aadhaar</th><th>Blood</th><th>Emergency contact</th><th>Status</th><th></th></tr></thead><tbody>
       ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr><td><b>${esc(e.full_name || realName(p) || p.email)}</b>${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}</td>
-        <td>${esc(e.mobile || '—')}${e.alt_mobile ? `<div class="sub">${esc(e.alt_mobile)}</div>` : ''}</td>
+        <td>${esc(e.mobile || '—')}${e.alt_mobile ? `<div class="sub">${esc(e.alt_mobile)}</div>` : ''}${e.email ? `<div class="sub">${esc(e.email)}</div>` : ''}</td>
         <td>${esc(e.pan_no || '—')} ${e.pan_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.pan_doc_path)}">📄</button>` : ''}</td>
-        <td>${esc(maskAadhaar(e.aadhaar_no) || '—')} ${e.aadhaar_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_doc_path)}">📄</button>` : ''}</td>
+        <td>${esc(e.aadhaar_no ? String(e.aadhaar_no).replace(/(\d{4})(?=\d)/g, '$1 ') : '—')} ${e.aadhaar_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_doc_path)}" title="Front">📄</button>` : ''}${e.aadhaar_back_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_back_path)}" title="Back">📄</button>` : ''}</td>
         <td>${esc(e.blood_group || '—')}</td>
         <td>${e.emergency_name ? `${esc(e.emergency_name)} (${esc(e.emergency_relation || '')})<div class="sub">${esc(e.emergency_mobile || '')}</div>` : '—'}</td>
         <td>${epDone(p.id) ? '<span class="badge b-paid">Complete</span>' : '<span class="badge b-rejected">Pending</span>'}</td>
@@ -811,6 +886,8 @@
     closeDrawer();
     $('#view').onclick = null;
     window.scrollTo(0, 0);
+    if (needsProfile()) { setTitle('My details / माझी माहिती'); $('#view').innerHTML = ''; profileFirst(); return; }
+    profileFirst();
     routes[key]();
     applyGate(key);
   }

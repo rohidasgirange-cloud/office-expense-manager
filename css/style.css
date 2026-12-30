@@ -560,3 +560,14 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
   .sidebar { padding-bottom: env(safe-area-inset-bottom); }
 }
 @media (display-mode: standalone) { .topbar { padding-top: calc(10px + env(safe-area-inset-top)); } }
+.nb-pop h3 { font-size: 19px; margin: 0 0 8px; color: var(--brown-800); }
+.nb-pop .nb-body { white-space: pre-wrap; font-size: 15px; margin-bottom: 10px; }
+.nb-pop.imp h3 { color: #e11d48; }
+/* first-login details form, full screen */
+.ep-full { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: radial-gradient(120% 80% at 0% 0%, #2a1a6e, #0d0b1f 70%); padding: calc(16px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom)); }
+.ep-full-in { max-width: 820px; margin: 0 auto; }
+.ep-full-head { display: flex; gap: 14px; align-items: center; color: #fff; margin-bottom: 14px; }
+.ep-full-head .logo { width: 52px; height: 52px; }
+.ep-full-head h2 { font-family: var(--serif); color: var(--gold-light); font-size: 22px; margin: 0 0 4px; }
+.ep-full-head p { margin: 0; font-size: 13.5px; color: #d9d4f5; }
+.ep-full-foot { text-align: center; } .ep-full-foot .btn { color: #d9d4f5; border-color: rgba(255,255,255,.25); }
