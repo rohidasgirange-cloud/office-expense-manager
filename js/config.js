@@ -88,6 +88,17 @@ window.APP_CONFIG = {
   // Types in the company assets form
   ASSET_CATEGORIES: ["Laptop", "Desktop / monitor", "Mobile phone", "SIM card", "Biometric device", "Printer / scanner", "Furniture", "Keys / ID card", "Other"],
 
+  // Maharashtra government holidays 2027 (gazette, 21 Dec 2026). Shown on the team calendar.
+  HOLIDAYS: {
+    "2027-01-26": "Republic Day / प्रजासत्ताक दिन", "2027-02-19": "Shivaji Maharaj Jayanti / शिवजयंती", "2027-03-06": "Mahashivratri / महाशिवरात्री",
+    "2027-03-10": "Ramzan Eid / रमझान ईद", "2027-03-22": "Holi / होळी", "2027-03-26": "Good Friday / गुड फ्रायडे", "2027-04-07": "Gudi Padwa / गुढीपाडवा",
+    "2027-04-14": "Ambedkar Jayanti / आंबेडकर जयंती", "2027-04-15": "Ram Navami / रामनवमी", "2027-04-19": "Mahavir Jayanti / महावीर जयंती",
+    "2027-05-01": "Maharashtra Day / महाराष्ट्र दिन", "2027-05-17": "Bakri Eid / बकरी ईद", "2027-05-20": "Buddha Pournima / बुद्ध पौर्णिमा",
+    "2027-06-16": "Moharram / मोहरम", "2027-08-15": "Independence Day, Parsi New Year, Eid-e-Milad", "2027-09-04": "Ganesh Chaturthi / गणेश चतुर्थी",
+    "2027-10-02": "Gandhi Jayanti / गांधी जयंती", "2027-10-09": "Dasara / दसरा", "2027-10-29": "Laxmi Pujan / लक्ष्मीपूजन",
+    "2027-10-30": "Diwali Balipratipada / बलिप्रतिपदा", "2027-11-14": "Guru Nanak Jayanti / गुरुनानक जयंती", "2027-12-25": "Christmas / ख्रिसमस"
+  },
+
   // Links in audit CSV export stay valid for this many days
   BILL_LINK_DAYS: 90
 };

@@ -44,7 +44,7 @@
   };
   const icon = k => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON[k]}</svg>`;
 
-  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false, stationery: [], assets: [], leaves: [], notes: [], empSal: [], slips: [], salSettings: null, statMissing: false, stationeryDraft: null };
+  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false, stationery: [], assets: [], leaves: [], notes: [], empSal: [], slips: [], salSettings: null, notices: [], noticeReads: [], statMissing: false, stationeryDraft: null };
   const isAdmin = () => !!(S.me && S.me.role === 'admin' && S.me.active);
   const personName = id => (S.profiles[id] && (S.profiles[id].full_name || S.profiles[id].email)) || '—';
 
@@ -130,6 +130,10 @@
       const [ss, es, sl] = await Promise.all([fetchAll('salary_settings', [['id', true]]), fetchAll('employee_salary', [['user_id', true]]), fetchAll('salary_slips', [['cycle_from', false], ['id', false]])]);
       S.salSettings = ss[0] || null; S.empSal = es; S.slips = sl; S.salMissing = false;
     } catch (err) { S.salSettings = null; S.empSal = []; S.slips = []; S.salMissing = true; console.warn('salary tables not ready', err); }
+    try {
+      const [nb, nr] = await Promise.all([fetchAll('notices', [['id', false]]), fetchAll('notice_reads', [['notice_id', false]])]);
+      S.notices = nb; S.noticeReads = nr; S.nbMissing = false;
+    } catch (err) { S.notices = []; S.noticeReads = []; S.nbMissing = true; console.warn('notice board not ready', err); }
     if (S.profiles[S.me.id]) S.me = S.profiles[S.me.id];
     updateBadges();
   }
@@ -453,6 +457,100 @@
     });
   }
 
+
+  // =====================================================================
+  //  TEAM CALENDAR / सुट्ट्यांचं कॅलेंडर: holidays, weekly offs, who is on leave
+  //  (everyone sees it; no reasons, work lists or salary here)
+  // =====================================================================
+  const HOLIDAYS = C.HOLIDAYS || {};
+  const firstName = uid => { const parts = (personName(uid) || '').split(' '), f = parts[0];
+    const dup = activePeople().filter(p => (p.full_name || p.email || '').split(' ')[0] === f).length > 1;
+    return dup && parts[1] ? `${f} ${parts[1][0]}.` : f; };
+  async function viewCalendar() {
+    setTitle('Team calendar / कॅलेंडर', 'सरकारी सुट्ट्या · weekly off · कोण रजेवर');
+    let ym = today().slice(0, 7);
+    const draw = async () => {
+      const [y, m] = ym.split('-').map(Number);
+      const first = new Date(y, m - 1, 1), last = new Date(y, m, 0);
+      const from = isoLocal(first), to = isoLocal(last);
+      let lv = [];
+      if (!S.statMissing) { const { data, error } = await S.sb.rpc('team_leaves', { p_from: from, p_to: to }); if (!error) lv = data || []; }
+      const ppl = activePeople();
+      const cells = [];
+      for (let i = 0; i < first.getDay(); i++) cells.push('<div class="cal-cell empty"></div>');
+      for (let dd = 1; dd <= last.getDate(); dd++) {
+        const dt = new Date(y, m - 1, dd), ds = isoLocal(dt), hol = HOLIDAYS[ds];
+        const onLv = lv.filter(l => l.from_date <= ds && l.to_date >= ds && dt.getDay() !== weeklyOffOf(l.user_id));
+        const offs = ppl.filter(p => weeklyOffOf(p.id) === dt.getDay());
+        cells.push(`<div class="cal-cell${hol ? ' hol' : ''}${ds === today() ? ' today' : ''}"><div class="cal-d">${dd}</div>
+          ${hol ? `<div class="cal-hol">🎉 ${esc(hol)}</div>` : ''}
+          ${onLv.map(l => `<div class="cal-lv" title="${esc(personName(l.user_id))} रजेवर · काम: ${esc(personName(l.alternate_user))}">🏖 ${esc(firstName(l.user_id))}${l.alternate_user ? ` <span>→ ${esc(firstName(l.alternate_user))}</span>` : ''}</div>`).join('')}
+          ${offs.length ? `<div class="cal-off">Off: ${offs.map(p => esc(firstName(p.id))).join(', ')}</div>` : ''}</div>`);
+      }
+      const monthName = first.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+      const hols = Object.entries(HOLIDAYS).filter(([d]) => d >= from && d <= to);
+      const byDay = DAYS_MR.map((d, i) => ({ d, names: ppl.filter(p => weeklyOffOf(p.id) === i).map(p => p.full_name || p.email) })).filter(x => x.names.length);
+      $('#view').innerHTML = `<div class="card"><div class="card-head"><div class="filters"><button class="btn btn-ghost btn-sm" data-cm="-1">‹</button><h3 style="margin:0 8px">${esc(monthName)}</h3><button class="btn btn-ghost btn-sm" data-cm="1">›</button><button class="btn btn-ghost btn-sm" data-cm="0">Today</button></div>
+          <span class="hint">🎉 सरकारी सुट्टी · 🏖 रजा (→ काम पाहणार) · Off = weekly off</span></div>
+        <div class="cal-grid">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="cal-h">${d}</div>`).join('')}${cells.join('')}</div></div>
+        <div class="dash-grid">
+          <div class="card"><div class="card-head"><h3>Holidays this month / सरकारी सुट्ट्या</h3></div>${hols.length ? `<ul class="mini-list">${hols.map(([d, n]) => `<li><b>${esc(fmtDate(d))}</b> · ${esc(n)}</li>`).join('')}</ul>` : '<p class="muted">या महिन्यात सरकारी सुट्टी नाही.</p>'}</div>
+          <div class="card"><div class="card-head"><h3>Weekly offs / साप्ताहिक सुट्टी</h3></div><ul class="mini-list">${byDay.map(x => `<li><b>${esc(x.d.split(' / ')[0])}</b> · ${x.names.map(esc).join(', ')}</li>`).join('')}</ul></div>
+        </div>`;
+      $('#view').onclick = e => { const b = e.target.closest('[data-cm]'); if (!b) return; const k = Number(b.dataset.cm);
+        if (!k) ym = today().slice(0, 7); else { const t = new Date(y, m - 1 + k, 1); ym = isoLocal(t).slice(0, 7); } draw(); };
+    };
+    await draw();
+  }
+
+
+  // =====================================================================
+  //  NOTICE BOARD / सूचना फलक
+  // =====================================================================
+  const isRead = (nid, uid) => S.noticeReads.some(r => String(r.notice_id) === String(nid) && r.user_id === uid);
+  const unreadNotices = () => (S.notices || []).filter(n => n.active && !isRead(n.id, S.me && S.me.id) && n.created_by !== (S.me && S.me.id));
+  function noticeBannerHTML() {
+    const un = unreadNotices();
+    if (!un.length) return '';
+    return `<div class="card nb-banner"><div class="card-head"><h3>📢 नवीन सूचना (${un.length})</h3><a href="#notices">सगळ्या सूचना →</a></div>
+      ${un.slice(0, 3).map(n => `<div class="nb-item${n.important ? ' imp' : ''}"><div><b>${esc(n.title)}</b>${n.body ? `<div class="nb-body">${esc(n.body)}</div>` : ''}<div class="sub muted">${esc(fmtDateTime(n.created_at))}</div></div>
+        <button class="btn btn-gold btn-sm" data-nbread="${n.id}">✔ वाचलं</button></div>`).join('')}</div>`;
+  }
+  async function markNoticeRead(id) {
+    const { error } = await S.sb.from('notice_reads').insert({ notice_id: Number(id), user_id: S.me.id });
+    if (error && !/duplicate|already/i.test(error.message || '')) return fail(error);
+    toast('वाचलं ✔', 'ok'); await loadData(); route();
+  }
+  function viewNotices() {
+    setTitle('Notice board / सूचना फलक', isAdmin() ? 'सूचना टाका · कोणी वाचली ते पाहा' : 'ऑफिसच्या सूचना');
+    if (S.nbMissing) { $('#view').innerHTML = '<div class="card"><p class="muted">Run notices.sql in Supabase first.</p></div>'; return; }
+    const ppl = activePeople();
+    const list = S.notices.filter(n => isAdmin() || n.active).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    $('#view').innerHTML = `${isAdmin() ? `<div class="card"><div class="card-head"><h3>New notice / नवीन सूचना</h3><span class="hint">सगळ्यांना लगेच notification जाईल</span></div>
+      <form class="form" id="nbForm"><div class="field full"><label>Title / विषय</label><input class="input" name="title" required placeholder="e.g. उद्या ऑफिस 11 वाजता उघडेल"></div>
+        <div class="field full"><label>Details / सविस्तर</label><textarea class="input" name="body" rows="3"></textarea></div>
+        <div class="field"><label><input type="checkbox" name="imp"> Important / महत्त्वाची</label></div>
+        <div class="form-actions"><button class="btn btn-gold" type="submit">Post notice / सूचना टाका</button></div></form></div>` : ''}
+      <div class="card"><div class="card-head"><h3>Notices / सूचना</h3></div>
+      ${list.map(n => { const reads = S.noticeReads.filter(r => String(r.notice_id) === String(n.id)); const notRead = ppl.filter(p => p.id !== n.created_by && !reads.some(r => r.user_id === p.id));
+        return `<div class="nb-item${n.important ? ' imp' : ''}${n.active ? '' : ' off'}"><div style="flex:1"><b>${n.important ? '📢 ' : ''}${esc(n.title)}</b>${n.active ? '' : ' <span class="badge b-nobill">काढली</span>'}
+          ${n.body ? `<div class="nb-body">${esc(n.body)}</div>` : ''}<div class="sub muted">${esc(fmtDateTime(n.created_at))} · ${esc(personName(n.created_by))}</div>
+          ${isAdmin() ? `<div class="sub">✔ वाचली: ${reads.length} / ${ppl.filter(p => p.id !== n.created_by).length}${notRead.length ? ` · <span class="reason" style="display:inline">बाकी: ${notRead.map(p => esc(p.full_name || p.email)).join(', ')}</span>` : ' · सगळ्यांनी वाचली'}</div>` : ''}</div>
+          <div>${!isAdmin() || n.created_by !== S.me.id ? (isRead(n.id, S.me.id) ? '<span class="badge b-paid">वाचलं ✔</span>' : `<button class="btn btn-gold btn-sm" data-nbread="${n.id}">✔ वाचलं</button>`) : ''}
+            ${isAdmin() ? ` <button class="btn btn-ghost btn-sm" data-nbtoggle="${n.id}">${n.active ? 'काढा' : 'परत लावा'}</button>` : ''}</div></div>`; }).join('') || '<p class="muted">अजून सूचना नाही.</p>'}</div>`;
+    const f = $('#nbForm');
+    if (f) f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+      const { error } = await S.sb.from('notices').insert({ title: f.elements.title.value.trim(), body: f.elements.body.value.trim() || null, important: f.elements.imp.checked });
+      if (error) return fail(error);
+      toast('सूचना टाकली ✔ सगळ्यांना notification गेलं', 'ok'); await loadData(); route();
+    }); });
+    $('#view').onclick = e => {
+      const r = e.target.closest('[data-nbread]'); if (r) return busy(r, () => markNoticeRead(r.dataset.nbread));
+      const t = e.target.closest('[data-nbtoggle]'); if (t) { const n = S.notices.find(x => String(x.id) === t.dataset.nbtoggle);
+        busy(t, async () => { const { error } = await S.sb.from('notices').update({ active: !n.active }).eq('id', n.id); if (error) return fail(error); await loadData(); route(); }); }
+    };
+  }
+
   // ---------- shell ----------
   function navItems() {
     if (isAdmin()) return [
@@ -461,6 +559,8 @@
       ['attendance', 'Attendance / हजेरी', 'clock'],
       ['stationery', 'Stationery / स्टेशनरी', 'list'],
       ['assets', 'Company Assets / वस्तू', 'team'],
+      ['notices', 'Notice board / सूचना', 'list', 'notices'],
+      ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'Salary / पगार', 'income'],
       ['Office Expenses', null],
       ['income', 'Income / उत्पन्न', 'income'],
@@ -478,6 +578,8 @@
       ['attendance', 'Attendance / हजेरी', 'clock'],
       ['stationery', 'Stationery / स्टेशनरी', 'list'],
       ['assets', 'Company Assets / वस्तू', 'team'],
+      ['notices', 'Notice board / सूचना', 'list', 'notices'],
+      ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'My Salary / माझा पगार', 'income'],
       ['Expenses', null],
       ['new-expense', 'Add Expense / खर्च टाका', 'add'],
@@ -531,6 +633,7 @@
   }
 
   function updateBadges() {
+    const nbb = $('[data-badge="notices"]'); if (nbb) { const k = unreadNotices().length; nbb.textContent = k; nbb.hidden = !k; }
     const bc = $('#bellCount');
     if (bc) { const k = S.notes.filter(n => !n.read_at).length; bc.textContent = k; bc.hidden = !k; }
     const pe = $('[data-badge="payments"]');
@@ -546,7 +649,7 @@
   function route() {
     if (!S.me || !$('#view')) return;
     const h = (location.hash || '#dashboard').slice(1);
-    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, 'new-expense': viewNewExpense, expenses: viewExpenses };
+    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, calendar: viewCalendar, notices: viewNotices, 'new-expense': viewNewExpense, expenses: viewExpenses };
     if (isAdmin()) Object.assign(routes, { payments: viewPayments, income: viewIncome, approvals: viewApprovals, reports: viewReports, team: viewTeam });
     const key = routes[h] ? h : 'dashboard';
     $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
@@ -585,8 +688,8 @@
   function viewDashboard() {
     isAdmin() ? adminDashboard() : memberDashboard();
     setTitle('Dashboard', `${C.BRAND} · ${C.TAGLINE}`);
-    $('#view').insertAdjacentHTML('afterbegin', dashTopHTML());
-    bindPunch($('#view'));
+    $('#view').insertAdjacentHTML('afterbegin', noticeBannerHTML() + dashTopHTML());
+    $('#view').onclick = e => { const r = e.target.closest('[data-nbread]'); if (r) return busy(r, () => markNoticeRead(r.dataset.nbread)); punchClick(e); };
   }
 
   // ---------- home dashboard: greeting, four sections, what needs attention ----------
@@ -610,7 +713,8 @@
       const pendExp = S.expenses.filter(e => e.status === 'pending'), toPay = S.expenses.filter(e => e.status === 'approved' && !e.pay_status);
       const pendLv = S.leaves.filter(l => l.status === 'pending');
       const chips = (list, cls) => list.length ? `<div class="nchips">${list.map(x => `<span class="nchip ${cls}">${esc(x.p.full_name || x.p.email)}${x.r && x.r.check_in ? ` · ${timeLabel(x.r.check_in)}` : ''}</span>`).join('')}</div>` : '<span class="muted">—</span>';
-      const absent = rows.filter(x => !x.r || (x.r.status === 'absent' && !x.r.check_in));
+      const wOff = rows.filter(x => !(x.r && x.r.check_in) && isWeeklyOff(x.p.id, d) && (!x.r || x.r.status === 'present'));
+      const absent = rows.filter(x => (!x.r || (x.r.status === 'absent' && !x.r.check_in)) && !wOff.includes(x));
       const leaveOnly = off.filter(x => x.r.status !== 'absent');
       const pct = ppl.length ? Math.round(inn.length * 100 / ppl.length) : 0;
       return hero + tiles + `
@@ -622,6 +726,7 @@
               <div><span class="dot a"></span>Late <b>${late.length}</b> ${chips(late, 'a')}</div>
               <div><span class="dot b"></span>Outside / reg. office <b>${out.length}</b> ${chips(out, 'b')}</div>
               <div><span class="dot v"></span>On leave <b>${leaveOnly.length}</b> ${chips(leaveOnly, 'v')}</div>
+              <div><span class="dot c"></span>Weekly off / साप्ताहिक सुट्टी <b>${wOff.length}</b> ${chips(wOff, 'c')}</div>
               <div><span class="dot r"></span>Absent / not marked <b>${absent.length}</b> ${chips(absent, 'r')}</div>
             </div></div>
           <div class="card"><div class="card-head"><h3>Needs you / तुमच्याकडे बाकी</h3></div>
@@ -1422,7 +1527,7 @@
   const LV_TYPES = { paid_leave: 'Paid leave / पगारी रजा', unpaid_leave: 'Unpaid leave / बिनपगारी रजा', half_day: 'Half day / अर्धा दिवस' };
   const hoBadge = r => r.status !== 'pending' ? '' : r.handover_status === 'accepted' ? ` <span class="badge b-paid">✔ ${esc(personName(r.alternate_user))} ने काम स्वीकारलं</span>` : r.handover_status === 'waiting' ? ` <span class="badge b-due">${esc(personName(r.alternate_user))} च्या स्वीकृतीची वाट</span>` : '';
   const lvBadge = r => `<span class="badge b-${{ pending: 'pending', approved: 'approved', rejected: 'rejected' }[r.status]}">${esc({ pending: 'Waiting / प्रलंबित', approved: 'Approved / मंजूर', rejected: 'Rejected / नामंजूर' }[r.status] || r.status)}</span>${r.is_late ? ' <span class="badge b-rejected">उशिरा अर्ज</span>' : ''}${hoBadge(r)}${repBadge(r)}`;
-  const lvDays = r => { let n = 0; for (let d = new Date(r.from_date + 'T00:00:00'); isoLocal(d) <= r.to_date; d.setDate(d.getDate() + 1)) if (!ATT.WEEKLY_OFF.includes(d.getDay())) n++; return r.leave_type === 'half_day' ? n / 2 : n; };
+  const lvDays = r => { let n = 0; for (let d = new Date(r.from_date + 'T00:00:00'); isoLocal(d) <= r.to_date; d.setDate(d.getDate() + 1)) if (d.getDay() !== weeklyOffOf(r.user_id)) n++; return r.leave_type === 'half_day' ? n / 2 : n; };
   const workList = r => String((r && r.pending_work) || '').split(/\n|;/).map(x => x.trim()).filter(Boolean);
   const workListHTML = r => `<ol class="ho-list">${workList(r).map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
   const reportDue = r => r.status === 'approved' && !r.report_at && r.from_date <= today();
@@ -1887,6 +1992,9 @@
   //  ATTENDANCE / हजेरी
   // =====================================================================
   const ATT = Object.assign({ OFFICE_START: '10:00', OFFICE_END: '19:00', LATE_FROM: '10:15:00', HALF_DAY_HOURS: 4, WEEKLY_OFF: [0], CYCLE_START_DAY: 26, ASK_LOCATION: true }, C.ATTENDANCE || {});
+  const DAYS_MR = ['Sunday / रविवार', 'Monday / सोमवार', 'Tuesday / मंगळवार', 'Wednesday / बुधवार', 'Thursday / गुरुवार', 'Friday / शुक्रवार', 'Saturday / शनिवार'];
+  const weeklyOffOf = uid => { const p = S.profiles[uid]; return p && p.weekly_off !== null && p.weekly_off !== undefined ? Number(p.weekly_off) : (ATT.WEEKLY_OFF[0] || 0); };
+  const isWeeklyOff = (uid, d) => new Date(d + 'T00:00:00').getDay() === weeklyOffOf(uid);
   const ATT_STATUS = {
     present: 'Present / हजर', half_day: 'Half day / अर्धा दिवस', paid_leave: 'Paid leave / पगारी रजा',
     unpaid_leave: 'Unpaid leave / बिनपगारी रजा', absent: 'Absent / गैरहजर', holiday: 'Holiday / सुट्टी',
@@ -1921,16 +2029,16 @@
     const lab = d => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
     return { from: isoLocal(start), to: isoLocal(end), label: `${lab(start)} – ${lab(end)}` };
   }
-  function workingDays(from, to) {
-    const out = [], last = to < today() ? to : today();
+  function workingDays(from, to, uid) {
+    const out = [], last = to < today() ? to : today(), off = uid ? weeklyOffOf(uid) : (ATT.WEEKLY_OFF[0] || 0);
     for (let d = new Date(from + 'T00:00:00'); isoLocal(d) <= last; d.setDate(d.getDate() + 1))
-      if (!ATT.WEEKLY_OFF.includes(d.getDay())) out.push(isoLocal(d));
+      if (d.getDay() !== off) out.push(isoLocal(d));
     return out;
   }
   function attSummary(uid, from, to) {
     const rows = S.attendance.filter(a => a.user_id === uid && a.att_date >= from && a.att_date <= to);
     const c = s => rows.filter(r => r.status === s).length;
-    const wd = workingDays(from, to);
+    const wd = workingDays(from, to, uid);
     const seen = new Set(rows.map(r => r.att_date));
     return {
       rows, working: wd.length, present: c('present'), half: c('half_day'), paid: c('paid_leave'), unpaid: c('unpaid_leave'), lvRep: c('leave_pending'),
@@ -2063,6 +2171,7 @@
     const leaveLike = r && !r.check_in && r.status !== 'present';
     let state, btn = '';
     if (leaveLike) state = `आज: ${attBadge(r.status)}${r.note ? ` <span class="muted">${esc(r.note)}</span>` : ''}`;
+    else if ((!r || !r.check_in) && isWeeklyOff(S.me.id, today())) { state = '<span class="badge b-type">आज तुमचा Weekly off / साप्ताहिक सुट्टी</span>'; btn = `<button class="btn btn-ghost att-big" data-punch="in">काम करताय? Check In</button>`; }
     else if (!r || !r.check_in) { state = '<span class="muted">आज अजून हजेरी लावलेली नाही</span>'; btn = `<button class="btn btn-gold att-big" data-punch="in">✅ Check In / हजेरी लावा</button>`; }
     else if (!r.check_out) {
       const tr = inTransit(S.me.id, today());
@@ -2106,6 +2215,38 @@
     return [0, 1, 2].map(b => { const c = cycleRange(b); return `<option value="${b}">${esc(c.label)}${b === 0 ? ' (चालू)' : ''}</option>`; }).join('');
   }
 
+  function weeklyOffCardHTML() {
+    const me = S.me, req = me.weekly_off_requested;
+    return `<div class="card"><div class="card-head"><h3>Weekly off / साप्ताहिक सुट्टी</h3><span class="hint">Admin मंजूर केल्यावर पक्की</span></div>
+      <p style="margin:0 0 10px">तुमचा weekly off: <b>${esc(DAYS_MR[weeklyOffOf(me.id)])}</b>${me.weekly_off === null || me.weekly_off === undefined ? ' <span class="muted">(अजून निवडलेला नाही, म्हणून रविवार धरला आहे)</span>' : ''}</p>
+      ${req !== null && req !== undefined ? `<div class="notice" style="margin-bottom:10px">⏳ ${esc(DAYS_MR[req])} साठी विनंती Admin कडे मंजुरीसाठी आहे.</div>` : ''}
+      <form class="form" id="woForm"><div class="field"><label>हवा असलेला दिवस</label><select class="input" name="day">${DAYS_MR.map((d, i) => `<option value="${i}" ${i === weeklyOffOf(me.id) ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>
+        <div class="form-actions"><button class="btn btn-ghost" type="submit">Request / मंजुरीसाठी पाठवा</button></div></form></div>`;
+  }
+  function bindWeeklyOff() {
+    const f = $('#woForm'); if (!f) return;
+    f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+      const { error } = await S.sb.rpc('request_weekly_off', { p_day: Number(f.elements.day.value) });
+      if (error) return fail(error);
+      toast('विनंती पाठवली ✔ Admin मंजूर करेल', 'ok'); await loadData(); route();
+    }); });
+  }
+  function adminWeeklyOffHTML() {
+    const ppl = activePeople(), pend = ppl.filter(p => p.weekly_off_requested !== null && p.weekly_off_requested !== undefined);
+    return `${pend.length ? `<h3 style="margin:0 0 8px">Requests / विनंत्या (${pend.length})</h3><div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>Name</th><th>Now</th><th>Wants</th><th></th></tr></thead><tbody>
+      ${pend.map(p => `<tr><td><b>${esc(p.full_name || p.email)}</b></td><td>${esc(DAYS_MR[weeklyOffOf(p.id)])}</td><td><b>${esc(DAYS_MR[p.weekly_off_requested])}</b></td>
+        <td><button class="btn btn-green btn-sm" data-wook="${p.id}">Approve</button> <button class="btn btn-red btn-sm" data-wono="${p.id}">Reject</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+      <h3 style="margin:0 0 8px">Everyone's weekly off / सगळ्यांचा weekly off</h3>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Weekly off</th><th></th></tr></thead><tbody>
+      ${ppl.map(p => `<tr><td><b>${esc(p.full_name || p.email)}</b></td><td>${esc(DAYS_MR[weeklyOffOf(p.id)])}${p.weekly_off === null || p.weekly_off === undefined ? ' <span class="badge b-nobill">default</span>' : ''}</td>
+        <td><select class="input" data-woset="${p.id}" style="max-width:180px"><option value="">Change…</option>${DAYS_MR.map((d, i) => `<option value="${i}">${esc(d)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`;
+  }
+  async function decideWeeklyOff(uid, ok, day) {
+    const { error } = await S.sb.rpc('decide_weekly_off', { p_user: uid, p_ok: ok, p_day: day === undefined ? null : day });
+    if (error) return fail(error);
+    toast(ok ? 'Weekly off मंजूर ✔' : 'Weekly off विनंती नामंजूर', 'ok'); await loadData(); route();
+  }
+
   function memberAttendance() {
     $('#view').innerHTML = `${myTodayCard()}
       <div class="card">
@@ -2128,7 +2269,7 @@
     };
     $('#aCycle').addEventListener('input', draw);
     draw();
-    if (!S.statMissing) { $('#view').insertAdjacentHTML('afterbegin', handoverCardHTML()); $('#view').insertAdjacentHTML('beforeend', leaveCardHTML()); bindLeaveForm(); bindReports(); }
+    if (!S.statMissing) { $('#view').insertAdjacentHTML('afterbegin', handoverCardHTML()); $('#view').insertAdjacentHTML('beforeend', leaveCardHTML() + weeklyOffCardHTML()); bindLeaveForm(); bindReports(); bindWeeklyOff(); }
     $('#view').onclick = e => { if (handoverClick(e)) return; punchClick(e); };
   }
 
@@ -2136,7 +2277,7 @@
     $('#view').innerHTML = `${myTodayCard()}
       <div class="card">
         <div class="card-head">
-          <div class="filters"><button class="btn btn-gold btn-sm" data-tab="day">Day view / दिवस</button><button class="btn btn-ghost btn-sm" data-tab="month">Monthly report / महिना</button><button class="btn btn-ghost btn-sm" data-tab="leave">Leave / रजा${S.leaves.filter(l => l.status === 'pending').length ? ' (' + S.leaves.filter(l => l.status === 'pending').length + ')' : ''}</button></div>
+          <div class="filters"><button class="btn btn-gold btn-sm" data-tab="day">Day view / दिवस</button><button class="btn btn-ghost btn-sm" data-tab="month">Monthly report / महिना</button><button class="btn btn-ghost btn-sm" data-tab="leave">Leave / रजा${S.leaves.filter(l => l.status === 'pending').length ? ' (' + S.leaves.filter(l => l.status === 'pending').length + ')' : ''}</button><button class="btn btn-ghost btn-sm" data-tab="woff">Weekly off${S.profileList.filter(p => p.active && p.weekly_off_requested !== null && p.weekly_off_requested !== undefined).length ? ' (' + S.profileList.filter(p => p.active && p.weekly_off_requested !== null && p.weekly_off_requested !== undefined).length + ')' : ''}</button></div>
           <div class="filters" id="aCtl"></div>
         </div>
         <div id="aBody"></div>
@@ -2144,6 +2285,9 @@
     let tab = 'day', day = today(), back = 0;
     const draw = () => {
       $$('[data-tab]').forEach(b => { b.className = 'btn btn-sm ' + (b.dataset.tab === tab ? 'btn-gold' : 'btn-ghost'); });
+      if (tab === 'woff') { $('#aCtl').innerHTML = ''; $('#aBody').innerHTML = adminWeeklyOffHTML();
+        $$('[data-woset]').forEach(sel => sel.addEventListener('change', () => { if (sel.value !== '') decideWeeklyOff(sel.dataset.woset, true, Number(sel.value)); }));
+        return; }
       if (tab === 'leave') {
         $('#aCtl').innerHTML = '';
         $('#aBody').innerHTML = S.statMissing ? '<p class="muted">Run stationery-assets.sql first.</p>' : adminLeaveHTML();
@@ -2158,14 +2302,14 @@
           ${kpi('Present', cnt(x => x.r && x.r.check_in), `of ${ppl.length} · ${cnt(x => x.r && x.r.check_in && x.r.work_mode === 'reg_office')} reg. office · ${cnt(x => x.r && x.r.check_in && x.r.work_mode === 'outside')} outside`, 'green')}
           ${kpi('Late', cnt(x => isLate(x.r)), `from ${ATT.LATE_FROM.slice(0, 5)}`, 'amber')}
           ${kpi('Leave / off', cnt(x => x.r && !x.r.check_in && x.r.status !== 'present'), '', 'blue')}
-          ${kpi('No entry', cnt(x => !x.r), 'not marked yet', 'red')}</div>
+          ${kpi('No entry', cnt(x => !x.r && !isWeeklyOff(x.p.id, day)), `not marked yet · ${cnt(x => !x.r && isWeeklyOff(x.p.id, day))} weekly off`, 'red')}</div>
           <div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>Note</th><th></th></tr></thead>
           <tbody>${rows.map(({ p, r }) => `<tr>
             <td><b>${esc(p.full_name || p.email)}</b></td>
             <td>${r ? `${timeLabel(r.check_in)}${wfhTag(r)} ${mapLink(r.in_lat, r.in_lng)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}` : '—'}</td>
             <td>${r ? `${timeLabel(r.check_out)} ${mapLink(r.out_lat, r.out_lng)}${earlyTag(r)}` : '—'}</td>
             <td>${hrsLabel(hoursOf(r))}</td>
-            <td>${r ? attBadge(r.status) : '<span class="badge b-nobill">No entry</span>'}</td>
+            <td>${r ? attBadge(r.status) : isWeeklyOff(p.id, day) ? '<span class="badge b-type">Weekly off</span>' : '<span class="badge b-nobill">No entry</span>'}</td>
             <td>${esc((r && r.note) || '')}</td>
             <td>${r && r.check_in ? `<button class="btn btn-ghost btn-sm" data-log="${p.id}">Day log${myMoves(p.id, day).length ? ' · ' + myMoves(p.id, day).length : ''}</button> ` : ''}<button class="btn btn-dark btn-sm" data-edit="${p.id}">Edit</button></td></tr>`).join('') || emptyRow(7, 'No team members')}</tbody></table></div>`;
         $('#aDay').addEventListener('input', e => { day = e.target.value || today(); draw(); });
@@ -2198,6 +2342,8 @@
       const lo = e.target.closest('[data-lvok]'); if (lo) decideLeave(lo.dataset.lvok, true);
       const ln = e.target.closest('[data-lvno]'); if (ln) decideLeave(ln.dataset.lvno, false);
       const lf = e.target.closest('[data-lvfinal]'); if (lf) finalApproveLeave(lf.dataset.lvfinal);
+      const wo = e.target.closest('[data-wook]'); if (wo) decideWeeklyOff(wo.dataset.wook, true);
+      const wn = e.target.closest('[data-wono]'); if (wn) decideWeeklyOff(wn.dataset.wono, false);
       const lg = e.target.closest('[data-log]'); if (lg) modal(`${personName(lg.dataset.log)} · ${fmtDate(day)}`, logHTML(dayLog(lg.dataset.log, day)), mw => { mw.onclick = ev2 => { const ph = ev2.target.closest('[data-attphoto]'); if (ph) openBill(ph.dataset.attphoto); }; });
     };
     draw();

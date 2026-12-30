@@ -4,6 +4,7 @@
 --  + attendance.sql (attendance, movements, expense items, payments)
 --  + stationery-assets.sql (stationery requests, company assets, leave approval, handover report, notifications)
 --  + salary.sql (salary settings, monthly salary, salary slips)
+--  + notices.sql (notice board)
 --  Run once on an EMPTY Supabase project: SQL Editor → paste → Run.
 -- =====================================================================
 
@@ -560,7 +561,6 @@ drop policy if exists "bills_insert_admin_any" on storage.objects;
 create policy "bills_insert_admin_any" on storage.objects for insert to authenticated
   with check (bucket_id = 'bills' and public.is_admin());
 
-
 -- =====================================================================
 --  Second Opnion – STATIONERY + COMPANY ASSETS + LEAVE APPROVAL + HANDOVER REPORT + NOTIFICATIONS (after full-schema.sql)
 --  Supabase → SQL Editor → paste → Run. Safe to run again.
@@ -885,6 +885,16 @@ grant execute on function public.leave_report(bigint, jsonb) to authenticated;
 revoke all on function public.leave_expire() from public, anon;
 grant execute on function public.leave_expire() to authenticated;
 
+
+-- team calendar: everyone sees who is on approved leave and who covers (no reason, no work list)
+create or replace function public.team_leaves(p_from date, p_to date)
+returns table (user_id uuid, from_date date, to_date date, alternate_user uuid)
+language sql stable security definer set search_path = public as $$
+  select l.user_id, l.from_date, l.to_date, l.alternate_user from public.leave_requests l
+   where public.is_active_user() and l.status = 'approved' and l.from_date <= p_to and l.to_date >= p_from
+$$;
+revoke all on function public.team_leaves(date, date) from public, anon;
+grant execute on function public.team_leaves(date, date) to authenticated;
 revoke all on function public.leave_handover(bigint, boolean, text) from public, anon;
 grant execute on function public.leave_handover(bigint, boolean, text) to authenticated;
 
@@ -899,7 +909,7 @@ declare d date;
 begin
   if new.status = 'approved' and old.status is distinct from 'approved' then
     for d in select generate_series(new.from_date, new.to_date, interval '1 day')::date loop
-      continue when extract(dow from d) = 0;          -- Sunday weekly off
+      continue when extract(dow from d) = public.weekly_off_of(new.user_id);   -- that person's weekly off
       insert into public.attendance (user_id, att_date, status, note, marked_by)
       values (new.user_id, d, 'leave_pending', 'Leave #' || new.id || ': ' || new.reason || ' (प्रक्रिया पूर्ण होणं बाकी)', auth.uid())
       on conflict (user_id, att_date) do update
@@ -967,6 +977,51 @@ returns void language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.notify(uuid, text, text, text) from public, anon, authenticated;
 revoke all on function public.notify_admins(text, text, text) from public, anon, authenticated;
+
+-- =====================================================================
+--  WEEKLY OFF / साप्ताहिक सुट्टी: each person asks for a day, Admin approves.
+--  0 = Sunday … 6 = Saturday. Until approved, Sunday is used.
+-- =====================================================================
+alter table public.profiles add column if not exists weekly_off smallint check (weekly_off between 0 and 6);
+alter table public.profiles add column if not exists weekly_off_requested smallint check (weekly_off_requested between 0 and 6);
+alter table public.profiles add column if not exists weekly_off_req_at timestamptz;
+
+create or replace function public.weekly_off_of(p_user uuid) returns smallint
+language sql stable security definer set search_path = public as $$
+  select coalesce((select weekly_off from public.profiles where id = p_user), 0)::smallint
+$$;
+
+create or replace function public.request_weekly_off(p_day int) returns void
+language plpgsql security definer set search_path = public as $$
+declare who text;
+begin
+  if not public.is_active_user() then raise exception 'Your account is inactive'; end if;
+  if p_day is null or p_day < 0 or p_day > 6 then raise exception 'Choose a day'; end if;
+  update public.profiles set weekly_off_requested = p_day, weekly_off_req_at = now() where id = auth.uid()
+  returning coalesce(full_name, email) into who;
+  perform public.notify_admins('Weekly off मंजुरीसाठी: ' || who,
+    (array['रविवार','सोमवार','मंगळवार','बुधवार','गुरुवार','शुक्रवार','शनिवार'])[p_day + 1] || ' हवा आहे.', '#attendance');
+end $$;
+
+-- Admin approves / rejects a request, or sets the day directly (p_day)
+create or replace function public.decide_weekly_off(p_user uuid, p_ok boolean, p_day int default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare d int;
+begin
+  if not public.is_admin() then raise exception 'Only Admin can approve weekly off'; end if;
+  select coalesce(p_day, weekly_off_requested) into d from public.profiles where id = p_user;
+  if p_ok and d is null then raise exception 'No weekly off day to approve'; end if;
+  update public.profiles
+     set weekly_off = case when p_ok then d else weekly_off end,
+         weekly_off_requested = null, weekly_off_req_at = null
+   where id = p_user;
+  perform public.notify(p_user, case when p_ok then 'Weekly off मंजूर ✔' else 'Weekly off नामंजूर' end,
+    case when p_ok then (array['रविवार','सोमवार','मंगळवार','बुधवार','गुरुवार','शुक्रवार','शनिवार'])[d + 1] || ' हा तुमचा साप्ताहिक सुट्टीचा दिवस.' else 'Admin शी बोलून दुसरा दिवस निवडा.' end, '#attendance');
+end $$;
+revoke all on function public.request_weekly_off(int) from public, anon;
+grant execute on function public.request_weekly_off(int) to authenticated;
+revoke all on function public.decide_weekly_off(uuid, boolean, int) from public, anon;
+grant execute on function public.decide_weekly_off(uuid, boolean, int) to authenticated;
 
 create or replace function public.leave_notify() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -1176,3 +1231,70 @@ create policy slip_select on public.salary_slips for select to authenticated
   using (public.is_admin() or (user_id = auth.uid() and status in ('approved','paid')));
 create policy slip_insert on public.salary_slips for insert to authenticated with check (public.is_admin());
 create policy slip_update on public.salary_slips for update to authenticated using (public.is_admin()) with check (public.is_admin());
+-- =====================================================================
+--  Second Opnion – NOTICE BOARD / सूचना फलक (after stationery-assets.sql)
+--  Admin posts a notice; everyone gets a notification and sees it in the app;
+--  each person presses "वाचलं"; Admin sees who has read it.
+--  Safe to run more than once.
+-- =====================================================================
+create table if not exists public.notices (
+  id          bigint generated always as identity primary key,
+  title       text not null check (length(trim(title)) > 0),
+  body        text,
+  important   boolean not null default false,
+  active      boolean not null default true,      -- Admin can take a notice down (it is kept, not deleted)
+  created_by  uuid references public.profiles(id) default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+create table if not exists public.notice_reads (
+  notice_id  bigint not null references public.notices(id),
+  user_id    uuid not null references public.profiles(id) default auth.uid(),
+  read_at    timestamptz not null default now(),
+  primary key (notice_id, user_id)
+);
+
+create or replace function public.notice_before() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then new.created_by := auth.uid(); new.created_at := now();
+  else new.created_by := old.created_by; new.created_at := old.created_at; end if;
+  return new;
+end $$;
+drop trigger if exists trg_notice_before on public.notices;
+create trigger trg_notice_before before insert or update on public.notices
+  for each row execute function public.notice_before();
+
+-- everyone (active) gets a notification for a new notice
+create or replace function public.notice_notify() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.notifications (user_id, title, body, link)
+  select p.id, case when new.important then '📢 महत्त्वाची सूचना: ' else '📢 नवीन सूचना: ' end || new.title,
+         left(coalesce(new.body, ''), 140), '#notices'
+    from public.profiles p where p.active and p.id is distinct from new.created_by;
+  return new;
+end $$;
+drop trigger if exists trg_notice_notify on public.notices;
+create trigger trg_notice_notify after insert on public.notices
+  for each row execute function public.notice_notify();
+
+drop trigger if exists trg_audit_notices on public.notices;
+create trigger trg_audit_notices after insert or update on public.notices
+  for each row execute function public.log_change();
+drop trigger if exists trg_no_delete_notices on public.notices;
+create trigger trg_no_delete_notices before delete on public.notices
+  for each row execute function public.prevent_delete();
+
+alter table public.notices enable row level security;
+alter table public.notice_reads enable row level security;
+drop policy if exists notices_select on public.notices;
+drop policy if exists notices_insert on public.notices;
+drop policy if exists notices_update on public.notices;
+create policy notices_select on public.notices for select to authenticated using (public.is_admin() or (active and public.is_active_user()));
+create policy notices_insert on public.notices for insert to authenticated with check (public.is_admin());
+create policy notices_update on public.notices for update to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists nreads_select on public.notice_reads;
+drop policy if exists nreads_insert on public.notice_reads;
+create policy nreads_select on public.notice_reads for select to authenticated using (public.is_admin() or user_id = auth.uid());
+create policy nreads_insert on public.notice_reads for insert to authenticated with check (user_id = auth.uid() and public.is_active_user());

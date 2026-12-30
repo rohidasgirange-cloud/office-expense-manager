@@ -322,6 +322,16 @@ grant execute on function public.leave_report(bigint, jsonb) to authenticated;
 revoke all on function public.leave_expire() from public, anon;
 grant execute on function public.leave_expire() to authenticated;
 
+
+-- team calendar: everyone sees who is on approved leave and who covers (no reason, no work list)
+create or replace function public.team_leaves(p_from date, p_to date)
+returns table (user_id uuid, from_date date, to_date date, alternate_user uuid)
+language sql stable security definer set search_path = public as $$
+  select l.user_id, l.from_date, l.to_date, l.alternate_user from public.leave_requests l
+   where public.is_active_user() and l.status = 'approved' and l.from_date <= p_to and l.to_date >= p_from
+$$;
+revoke all on function public.team_leaves(date, date) from public, anon;
+grant execute on function public.team_leaves(date, date) to authenticated;
 revoke all on function public.leave_handover(bigint, boolean, text) from public, anon;
 grant execute on function public.leave_handover(bigint, boolean, text) to authenticated;
 
@@ -336,7 +346,7 @@ declare d date;
 begin
   if new.status = 'approved' and old.status is distinct from 'approved' then
     for d in select generate_series(new.from_date, new.to_date, interval '1 day')::date loop
-      continue when extract(dow from d) = 0;          -- Sunday weekly off
+      continue when extract(dow from d) = public.weekly_off_of(new.user_id);   -- that person's weekly off
       insert into public.attendance (user_id, att_date, status, note, marked_by)
       values (new.user_id, d, 'leave_pending', 'Leave #' || new.id || ': ' || new.reason || ' (प्रक्रिया पूर्ण होणं बाकी)', auth.uid())
       on conflict (user_id, att_date) do update
@@ -404,6 +414,51 @@ returns void language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.notify(uuid, text, text, text) from public, anon, authenticated;
 revoke all on function public.notify_admins(text, text, text) from public, anon, authenticated;
+
+-- =====================================================================
+--  WEEKLY OFF / साप्ताहिक सुट्टी: each person asks for a day, Admin approves.
+--  0 = Sunday … 6 = Saturday. Until approved, Sunday is used.
+-- =====================================================================
+alter table public.profiles add column if not exists weekly_off smallint check (weekly_off between 0 and 6);
+alter table public.profiles add column if not exists weekly_off_requested smallint check (weekly_off_requested between 0 and 6);
+alter table public.profiles add column if not exists weekly_off_req_at timestamptz;
+
+create or replace function public.weekly_off_of(p_user uuid) returns smallint
+language sql stable security definer set search_path = public as $$
+  select coalesce((select weekly_off from public.profiles where id = p_user), 0)::smallint
+$$;
+
+create or replace function public.request_weekly_off(p_day int) returns void
+language plpgsql security definer set search_path = public as $$
+declare who text;
+begin
+  if not public.is_active_user() then raise exception 'Your account is inactive'; end if;
+  if p_day is null or p_day < 0 or p_day > 6 then raise exception 'Choose a day'; end if;
+  update public.profiles set weekly_off_requested = p_day, weekly_off_req_at = now() where id = auth.uid()
+  returning coalesce(full_name, email) into who;
+  perform public.notify_admins('Weekly off मंजुरीसाठी: ' || who,
+    (array['रविवार','सोमवार','मंगळवार','बुधवार','गुरुवार','शुक्रवार','शनिवार'])[p_day + 1] || ' हवा आहे.', '#attendance');
+end $$;
+
+-- Admin approves / rejects a request, or sets the day directly (p_day)
+create or replace function public.decide_weekly_off(p_user uuid, p_ok boolean, p_day int default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare d int;
+begin
+  if not public.is_admin() then raise exception 'Only Admin can approve weekly off'; end if;
+  select coalesce(p_day, weekly_off_requested) into d from public.profiles where id = p_user;
+  if p_ok and d is null then raise exception 'No weekly off day to approve'; end if;
+  update public.profiles
+     set weekly_off = case when p_ok then d else weekly_off end,
+         weekly_off_requested = null, weekly_off_req_at = null
+   where id = p_user;
+  perform public.notify(p_user, case when p_ok then 'Weekly off मंजूर ✔' else 'Weekly off नामंजूर' end,
+    case when p_ok then (array['रविवार','सोमवार','मंगळवार','बुधवार','गुरुवार','शुक्रवार','शनिवार'])[d + 1] || ' हा तुमचा साप्ताहिक सुट्टीचा दिवस.' else 'Admin शी बोलून दुसरा दिवस निवडा.' end, '#attendance');
+end $$;
+revoke all on function public.request_weekly_off(int) from public, anon;
+grant execute on function public.request_weekly_off(int) to authenticated;
+revoke all on function public.decide_weekly_off(uuid, boolean, int) from public, anon;
+grant execute on function public.decide_weekly_off(uuid, boolean, int) to authenticated;
 
 create or replace function public.leave_notify() returns trigger
 language plpgsql security definer set search_path = public as $$
