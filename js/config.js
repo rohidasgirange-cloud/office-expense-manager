@@ -86,7 +86,8 @@ window.APP_CONFIG = {
   STATIONERY_ITEMS: ["A4 paper ream", "Pen (blue)", "Pen (black)", "File / folder", "Stapler pins", "Printer toner", "Envelope", "Register / notebook", "Highlighter", "Glue stick"],
 
   // Types in the company assets form
-  ASSET_CATEGORIES: ["Laptop", "Desktop / monitor", "Mobile phone", "SIM card", "Biometric device", "Printer / scanner", "Furniture", "Keys / ID card", "Other"],
+  // same list as the Company Asset Details Jotform
+  ASSET_CATEGORIES: ["Mobile, Charger & SIM", "SIM Card", "Laptop & Charger", "Laptop, Charger & Mouse", "Laptop, Charger & SIM", "Scanner", "Printer", "Extension Board", "Other"],
 
   // Maharashtra government holidays 2027 (gazette, 21 Dec 2026). Shown on the team calendar.
   HOLIDAYS: {
