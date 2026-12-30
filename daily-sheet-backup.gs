@@ -33,6 +33,7 @@ const BK_TABLES = [
   { tab: 'Expenses', table: 'expenses', order: 'expense_date.asc,id.asc' },
   { tab: 'Attendance', table: 'attendance', order: 'att_date.asc,id.asc' },
   { tab: 'Movements', table: 'attendance_moves', order: 'at.asc,id.asc' },
+  { tab: 'Site work', table: 'visit_items', order: 'att_date.asc,id.asc' },
   { tab: 'Leave', table: 'leave_requests', order: 'from_date.asc,id.asc' },
   { tab: 'Stationery', table: 'stationery_requests', order: 'id.asc' },
   { tab: 'Company Assets', table: 'company_assets', order: 'id.asc' },

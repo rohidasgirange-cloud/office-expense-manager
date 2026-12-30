@@ -492,3 +492,12 @@ table.mini td { padding: 5px 4px; border-bottom: 1px solid #f0edf8; }
 .nb-body { white-space: pre-wrap; margin: 4px 0; font-size: 14px; }
 .gate { border: 2px solid #f59e0b; background: linear-gradient(135deg, #fffbeb, #fff); }
 .gate h3 { margin-top: 0; color: #b45309; }
+/* site visit work items */
+.visit-exit { background: #fff8eb; border: 1px solid #fcd9a0; border-radius: 12px; padding: 10px; }
+.vi-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px dashed #f3d9a8; flex-wrap: wrap; }
+.vi-row:first-of-type { border-top: none; }
+.vi-task { font-weight: 600; }
+.vi-list { margin-top: 4px; font-size: 13px; }
+.nb-ph { border: 0; background: none; cursor: pointer; padding: 0 2px; font-size: 13px; }
+.wr-pend { border-left: 4px solid #f59e0b; }
+.wr-done { border-left: 4px solid #22c55e; }

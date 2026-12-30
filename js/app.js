@@ -136,6 +136,9 @@
     } catch (err) { S.notices = []; S.noticeReads = []; S.nbMissing = true; console.warn('notice board not ready', err); }
     try { S.empProfiles = await fetchAll('employee_profiles', [['user_id', true]]); S.epMissing = false; }
     catch (err) { S.empProfiles = []; S.epMissing = true; console.warn('employee profile not ready', err); }
+    try { S.visitItems = S.attMissing ? [] : await fetchAll('visit_items', [['id', true]]); } catch (e4) { S.visitItems = []; }
+    S.teamToday = [];
+    if (!isAdmin() && !S.attMissing) { try { const { data, error } = await S.sb.rpc('team_today'); if (!error) S.teamToday = data || []; } catch (e3) { S.teamToday = []; } }
     if (S.profiles[S.me.id]) S.me = S.profiles[S.me.id];
     updateBadges();
   }
@@ -659,6 +662,35 @@
     };
   }
 
+
+  // =====================================================================
+  //  WORK REPORT / कामांचा रिपोर्ट: everyone sees the day's site work, Pending first
+  // =====================================================================
+  async function viewWork() {
+    setTitle('Work report / कामांचा रिपोर्ट', 'बाहेरची कामं: कोणी टाकली, कोणी सांगितली, झाली की पेंडिंग');
+    let day = today();
+    const draw = async () => {
+      const { data, error } = await S.sb.rpc('team_work', { p_date: day });
+      if (error) { $('#view').innerHTML = `<div class="card"><p class="muted">${esc(/team_work/.test(error.message || '') ? 'Run team-today.sql in Supabase first.' : error.message)}</p></div>`; return; }
+      const items = data || [];
+      const pend = items.filter(i => i.status === 'pending'), done = items.filter(i => i.status === 'done'), open = items.filter(i => !i.status);
+      const row = i => `<tr><td><b>${esc(i.task)}</b></td><td>${esc(personName(i.user_id))}</td><td>${esc(i.assigned_by || '—')}</td>
+        <td>${esc(placeText(i.place_mode, i.place_name))}</td><td>${timeLabel(i.at)}${i.status_at ? `<div class="sub">status ${timeLabel(i.status_at)}</div>` : ''}</td>
+        <td>${i.photo_path ? `<button class="btn btn-ghost btn-sm" data-attphoto="${esc(i.photo_path)}">📷</button>` : ''}</td></tr>`;
+      const head = '<thead><tr><th>Work / काम</th><th>Done by / कोणाकडे</th><th>Given by / कोणी सांगितलं</th><th>Place</th><th>Time</th><th></th></tr></thead>';
+      const sec = (title, list, cls, emptyText) => `<div class="card ${cls}"><div class="card-head"><h3>${title} (${list.length})</h3></div>
+        <div class="table-wrap"><table>${head}<tbody>${list.map(row).join('') || emptyRow(6, emptyText)}</tbody></table></div></div>`;
+      $('#view').innerHTML = `<div class="card"><div class="card-head"><h3>${esc(fmtDate(day))}</h3><div class="filters"><input class="input" type="date" id="wDay" value="${day}" max="${today()}"></div></div>
+          <div class="kpis">${kpi('Pending / पेंडिंग', pend.length, '', 'red')}${kpi('Done / झालं', done.length, '', 'green')}${kpi('At site now / चालू', open.length, 'status अजून नाही', 'blue')}</div></div>
+        ${sec('⏳ Pending / पेंडिंग कामं', pend, 'wr-pend', 'पेंडिंग काम नाही')}
+        ${open.length ? sec('🚶 At site, status not given yet / चालू कामं', open, '', '') : ''}
+        ${sec('✅ Done / झालेली कामं', done, 'wr-done', 'अजून झालेलं काम नाही')}`;
+      $('#wDay').addEventListener('input', e => { day = e.target.value || today(); draw(); });
+      $('#view').onclick = e => { const ph = e.target.closest('[data-attphoto]'); if (ph) openBill(ph.dataset.attphoto); };
+    };
+    await draw();
+  }
+
   // ---------- shell ----------
   function navItems() {
     if (isAdmin()) return [
@@ -667,6 +699,7 @@
       ['attendance', 'Attendance / हजेरी', 'clock'],
       ['stationery', 'Stationery / स्टेशनरी', 'list'],
       ['assets', 'Company Assets / वस्तू', 'team'],
+      ['work', 'Work report / कामांचा रिपोर्ट', 'report'],
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'Salary / पगार', 'income'],
@@ -688,6 +721,7 @@
       ['stationery', 'Stationery / स्टेशनरी', 'list'],
       ['assets', 'Company Assets / वस्तू', 'team'],
       ['profile', 'My details / माझी माहिती', 'team'],
+      ['work', 'Work report / कामांचा रिपोर्ट', 'report'],
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'My Salary / माझा पगार', 'income'],
@@ -759,7 +793,7 @@
   function route() {
     if (!S.me || !$('#view')) return;
     const h = (location.hash || '#dashboard').slice(1);
-    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, calendar: viewCalendar, notices: viewNotices, profile: viewProfile, 'new-expense': viewNewExpense, expenses: viewExpenses };
+    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, calendar: viewCalendar, notices: viewNotices, profile: viewProfile, work: viewWork, 'new-expense': viewNewExpense, expenses: viewExpenses };
     if (isAdmin()) Object.assign(routes, { payments: viewPayments, income: viewIncome, approvals: viewApprovals, reports: viewReports, team: viewTeam });
     const key = routes[h] ? h : 'dashboard';
     $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
@@ -804,6 +838,29 @@
   }
 
   // ---------- home dashboard: greeting, four sections, what needs attention ----------
+  // today's attendance for the whole team: Admin reads it from attendance, everyone else from team_today()
+  function teamAttCardHTML() {
+    const admin = isAdmin(), d = today(), ppl = activePeople();
+    const rows = ppl.map(p => ({ p, r: admin ? attRow(p.id, d) : (S.teamToday || []).find(x => x.user_id === p.id) }));
+    const inn = rows.filter(x => x.r && x.r.check_in), late = inn.filter(x => isLate(x.r)), off = rows.filter(x => x.r && !x.r.check_in && x.r.status !== 'present');
+    const out = inn.filter(x => x.r.work_mode && x.r.work_mode !== 'office');
+    const chips = (list, cls) => list.length ? `<div class="nchips">${list.map(x => `<span class="nchip ${cls}">${esc(x.p.full_name || x.p.email)}${x.r && x.r.check_in ? ` · ${timeLabel(x.r.check_in)}` : ''}${x.r && x.r.check_in && x.r.work_mode && x.r.work_mode !== 'office' && x.r.place_name ? ` · ${esc(x.r.place_name)}` : ''}${x.r && x.r.att_photo_path ? ` <button class="nb-ph" data-attphoto="${esc(x.r.att_photo_path)}" title="Photo">📷</button>` : ''}</span>`).join('')}</div>` : '<span class="muted">—</span>';
+    const wOff = rows.filter(x => !(x.r && x.r.check_in) && isWeeklyOff(x.p.id, d) && (!x.r || x.r.status === 'present'));
+    const absent = rows.filter(x => (!x.r || (x.r.status === 'absent' && !x.r.check_in)) && !wOff.includes(x));
+    const leaveOnly = off.filter(x => x.r.status !== 'absent');
+    const pct = ppl.length ? Math.round(inn.length * 100 / ppl.length) : 0;
+    return `<div class="card dash-att"><div class="card-head"><h3>Today's attendance / आजची हजेरी</h3>${admin ? '<a href="#attendance">Open →</a>' : ''}</div>
+            <div class="ring" style="--p:${pct}"><div><b>${inn.length}</b><span>of ${ppl.length}</span></div></div>
+            <div class="att-legend">
+              <div><span class="dot g"></span>Present / हजर <b>${inn.length}</b> ${chips(inn, 'g')}</div>
+              <div><span class="dot a"></span>Late <b>${late.length}</b> ${chips(late, 'a')}</div>
+              <div><span class="dot b"></span>Outside / reg. office <b>${out.length}</b> ${chips(out, 'b')}</div>
+              <div><span class="dot v"></span>On leave <b>${leaveOnly.length}</b> ${chips(leaveOnly, 'v')}</div>
+              <div><span class="dot c"></span>Weekly off / साप्ताहिक सुट्टी <b>${wOff.length}</b> ${chips(wOff, 'c')}</div>
+              <div><span class="dot r"></span>Absent / not marked <b>${absent.length}</b> ${chips(absent, 'r')}</div>
+            </div></div>`;
+  }
+
   function dashTopHTML() {
     const admin = isAdmin(), d = today(), hr = +new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
     const hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
@@ -830,16 +887,7 @@
       const pct = ppl.length ? Math.round(inn.length * 100 / ppl.length) : 0;
       return hero + tiles + `
         <div class="dash-grid">
-          <div class="card dash-att"><div class="card-head"><h3>Today's attendance / आजची हजेरी</h3><a href="#attendance">Open →</a></div>
-            <div class="ring" style="--p:${pct}"><div><b>${inn.length}</b><span>of ${ppl.length}</span></div></div>
-            <div class="att-legend">
-              <div><span class="dot g"></span>Present / हजर <b>${inn.length}</b> ${chips(inn, 'g')}</div>
-              <div><span class="dot a"></span>Late <b>${late.length}</b> ${chips(late, 'a')}</div>
-              <div><span class="dot b"></span>Outside / reg. office <b>${out.length}</b> ${chips(out, 'b')}</div>
-              <div><span class="dot v"></span>On leave <b>${leaveOnly.length}</b> ${chips(leaveOnly, 'v')}</div>
-              <div><span class="dot c"></span>Weekly off / साप्ताहिक सुट्टी <b>${wOff.length}</b> ${chips(wOff, 'c')}</div>
-              <div><span class="dot r"></span>Absent / not marked <b>${absent.length}</b> ${chips(absent, 'r')}</div>
-            </div></div>
+          ${teamAttCardHTML()}
           <div class="card"><div class="card-head"><h3>Needs you / तुमच्याकडे बाकी</h3></div>
             <div class="pills">
               ${pill(pendExp.length, `Expenses to approve · ${inr(sum(pendExp, 'amount'))}`, '#approvals', 'amber')}
@@ -857,7 +905,7 @@
     const myLv = S.leaves.filter(l => l.user_id === S.me.id && l.status === 'pending');
     const myAs = S.assets.filter(a => a.holder_user === S.me.id && a.status === 'active');
     const mySt = S.stationery.filter(r => r.requested_by === S.me.id && r.status === 'requested');
-    return hero + (S.attMissing ? '' : myTodayCard()) + tiles + `
+    return hero + (S.attMissing ? '' : myTodayCard()) + tiles + (S.attMissing ? '' : teamAttCardHTML()) + `
       ${toAccept.length ? `<div class="notice att-strip">💰 ${toAccept.length} खर्चाचे पैसे दिले आहेत (${inr(sum(toAccept, 'amount'))}). <a href="#expenses">मिळाले असतील तर Accept करा →</a></div>` : ''}
       <div class="card"><div class="card-head"><h3>My summary / माझं</h3><span class="hint">Pay cycle ${esc(cyc.label)}</span></div>
         <div class="pills">
@@ -2200,6 +2248,7 @@
     const T = { in: 'Check In / हजेरी लावा', leave: 'दुसऱ्या ठिकाणी जातोय / Leaving for work', reach: 'पोचलो / Reached', out: 'Check Out / निघताना' }[kind];
     const needPlace = kind === 'in' || kind === 'leave';
     const lastLeave = kind === 'reach' ? myMoves(S.me.id, today()).filter(m => m.kind === 'leave').pop() : null;
+    const openItems = (kind === 'leave' || kind === 'out') ? (S.visitItems || []).filter(v => v.user_id === S.me.id && v.att_date === today() && !v.status) : [];
     const sros = (C.REG_OFFICES || []).map(o => `<option>${esc(o)}</option>`).join('');
     const people = activePeople().filter(p => p.id !== S.me.id).map(p => `<option>${esc(p.full_name || p.email)}</option>`).join('');
     modal(T, `
@@ -2208,9 +2257,13 @@
           <div class="seg seg-col">${Object.entries(PLACES).map(([k, v], i) => `<label><input type="radio" name="place" value="${k}" ${i === (kind === 'leave' ? 1 : 0) ? 'checked' : ''}> ${esc(v)}</label>`).join('')}</div></div>
         <div class="field full" data-show="reg_office"><label>Which registration office? / कुठलं ऑफिस</label><select class="input" name="sro"><option value="">Select…</option>${sros}</select></div>
         <div class="field full" data-show="outside"><label>Place / site name / ठिकाण</label><input class="input" name="site" placeholder="e.g. Le Skylark site, bank, client's home"></div>
-        <div class="field" data-show="away"><label>Purpose / कशासाठी</label><input class="input" name="purpose" placeholder="e.g. A-906 registration, document collection"></div>
+        <div class="field" data-show="away"><label>Purpose / कामं <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="purpose" rows="2" placeholder="A-101 Kulkarni agreement&#10;B-202 Patil index copy"></textarea></div>
         <div class="field" data-show="away"><label>Work given by / कोणी काम सांगितलं</label><input class="input" name="assigned" list="ppl" placeholder="Name"><datalist id="ppl">${people}</datalist></div>`
         : lastLeave ? `<div class="notice full">Going to: <b>${esc(placeText(lastLeave.place_mode, lastLeave.place_name))}</b>${lastLeave.purpose ? ` · ${esc(lastLeave.purpose)}` : ''}</div>` : ''}
+        ${kind === 'reach' ? `<div class="field full"><label>इथली कामं / कशासाठी आलात <span class="badge b-pending">Compulsory</span> <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="why" rows="3" placeholder="A-101 Kulkarni agreement&#10;B-202 Patil index copy">${lastLeave && lastLeave.purpose ? esc(lastLeave.purpose) : ''}</textarea></div>` : ''}
+        ${openItems.length ? `<div class="field full visit-exit"><label>इथली कामं: डन की पेंडिंग? <span class="badge b-pending">Compulsory</span></label>
+          ${openItems.map(it => `<div class="vi-row"><div class="vi-task">${esc(it.task)}${it.place_name ? ` <span class="muted">· ${esc(it.place_name)}</span>` : ''}</div>
+            <div class="seg"><label><input type="radio" name="vi${it.id}" value="done"> ✅ डन</label><label><input type="radio" name="vi${it.id}" value="pending"> ⏳ पेंडिंग</label></div></div>`).join('')}</div>` : ''}
         <div class="field full"><label>Live photo / लाईव्ह फोटो <span class="badge b-pending">Compulsory</span></label>
           <label class="file-drop"><input type="file" name="shot" accept="image/*" capture="user">
             <div class="big">📷 Tap to take photo now</div><div class="small">फोटोच्या खाली नाव, ठिकाण, वेळ आणि location आपोआप छापलं जाईल</div></label>
@@ -2246,12 +2299,16 @@
         if (needPlace && mode() === 'outside' && !el.site.value.trim()) return toast('Type the place name / ठिकाण लिहा', 'err');
         const away = needPlace && (mode() !== 'office' || kind === 'leave');
         if (away && (!el.purpose.value.trim() || !el.assigned.value.trim())) return toast('Fill purpose and who gave the work / कशासाठी आणि कोणी सांगितलं ते लिहा', 'err');
+        if (kind === 'reach' && !el.why.value.trim()) return toast('इथली कामं लिहा, मगच फोटो सेव्ह होईल', 'err');
+        const vis = openItems.map(it => ({ id: it.id, status: (f.querySelector(`[name=vi${it.id}]:checked`) || {}).value }));
+        if (vis.some(v => !v.status)) return toast('प्रत्येक कामाचं डन की पेंडिंग निवडा', 'err');
         busy(sub, async () => {
+          if (vis.length) { const vs = await S.sb.rpc('att_visit_status', { p_items: vis }); if (vs.error) return fail(vs.error); }
           const up = await putFile(`${S.me.id}/${today()}-${kind}-${Date.now()}.jpg`, ready.file);
           if (up.error) return fail(up.error);
           const path = up.path;
           const base = { p_lat: ready.pos.lat, p_lng: ready.pos.lng, p_photo: path, p_photo_at: ready.at.toISOString() };
-          const extra = { p_mode: mode(), p_place: pname() || null, p_purpose: away ? el.purpose.value.trim() : null, p_assigned: away ? el.assigned.value.trim() : null };
+          const extra = { p_mode: mode(), p_place: pname() || null, p_purpose: kind === 'reach' ? el.why.value.trim() : away ? el.purpose.value.trim() : null, p_assigned: away ? el.assigned.value.trim() : null };
           const call = kind === 'in' ? S.sb.rpc('att_check_in', Object.assign(base, extra))
             : kind === 'out' ? S.sb.rpc('att_check_out', base)
             : S.sb.rpc('att_move', Object.assign(base, extra, { p_kind: kind }));
@@ -2266,14 +2323,16 @@
 
   function dayLog(uid, d) {
     const r = attRow(uid, d), ev = [];
-    if (r && r.check_in) ev.push({ at: r.check_in, t: 'IN', place: placeText(r.work_mode, r.place_name), purpose: r.purpose, by: r.assigned_by, photo: r.att_photo_path, lat: r.in_lat, lng: r.in_lng, pAt: r.photo_taken_at });
-    myMoves(uid, d).forEach(m => ev.push({ at: m.at, t: m.kind === 'leave' ? 'LEFT' : 'REACHED', place: placeText(m.place_mode, m.place_name), purpose: m.purpose, by: m.assigned_by, photo: m.photo_path, lat: m.lat, lng: m.lng, pAt: m.photo_at }));
+    const vi = (S.visitItems || []).filter(v => v.user_id === uid && v.att_date === d);
+    if (r && r.check_in) ev.push({ at: r.check_in, t: 'IN', place: placeText(r.work_mode, r.place_name), purpose: r.purpose, by: r.assigned_by, photo: r.att_photo_path, lat: r.in_lat, lng: r.in_lng, pAt: r.photo_taken_at, items: vi.filter(v => !v.move_id) });
+    myMoves(uid, d).forEach(m => ev.push({ at: m.at, t: m.kind === 'leave' ? 'LEFT' : 'REACHED', place: placeText(m.place_mode, m.place_name), purpose: m.kind === 'reach' ? '' : m.purpose, by: m.assigned_by, photo: m.photo_path, lat: m.lat, lng: m.lng, pAt: m.photo_at, items: vi.filter(v => String(v.move_id) === String(m.id)) }));
     if (r && r.check_out) ev.push({ at: r.check_out, t: 'OUT', place: '', photo: r.out_photo_path, lat: r.out_lat, lng: r.out_lng, pAt: r.out_photo_at });
     ev.sort((a, b) => String(a.at).localeCompare(String(b.at)));
     return ev;
   }
   const logHTML = ev => ev.length ? `<ul class="mini-list">${ev.map(x => `<li><div><b>${timeLabel(x.at)} · ${esc(x.t)}</b> ${esc(x.place)}
-      ${x.purpose ? `<div class="sub muted">${esc(x.purpose)}${x.by ? ' · work by ' + esc(x.by) : ''}</div>` : ''}
+      ${x.purpose && !(x.items && x.items.length) ? `<div class="sub muted">${esc(x.purpose)}${x.by ? ' · work by ' + esc(x.by) : ''}</div>` : ''}
+      ${x.items && x.items.length ? `<div class="vi-list">${x.items.map(v => `<div>${v.status === 'done' ? '✅' : v.status === 'pending' ? '⏳' : '•'} ${esc(v.task)} <span class="badge b-${v.status === 'done' ? 'paid' : v.status === 'pending' ? 'due' : 'nobill'}">${v.status === 'done' ? 'Done' : v.status === 'pending' ? 'Pending' : 'Open'}</span></div>`).join('')}${x.by ? `<div class="sub muted">work by ${esc(x.by)}</div>` : ''}</div>` : ''}
       ${x.pAt && Math.abs(new Date(x.pAt) - new Date(x.at)) > 10 * 60000 ? '<span class="badge b-rejected">⚠ photo time differs</span>' : ''}</div>
       <div>${mapLink(x.lat, x.lng)} ${x.photo ? `<button class="btn btn-ghost btn-sm" data-attphoto="${esc(x.photo)}">📷</button>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">No entries</p>';
 

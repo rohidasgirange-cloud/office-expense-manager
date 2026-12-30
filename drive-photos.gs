@@ -60,7 +60,7 @@ function upload_(me, req) {
   const folder = sub_(sub_(root_(), month), String(req.kind || 'files').replace(/[^\w-]/g, ''));
   const name = String(req.name || 'file').replace(/[^\w.\-]+/g, '_').slice(-80);
   const file = folder.createFile(Utilities.newBlob(bytes, req.mime, name));
-  file.setDescription(JSON.stringify({ owner: owner, by: me.id, at: new Date().toISOString() }));
+  file.setDescription(JSON.stringify({ owner: owner, by: me.id, kind: String(req.kind || ''), at: new Date().toISOString() }));
   return { id: file.getId() };
 }
 
@@ -68,7 +68,9 @@ function get_(me, req) {
   const file = DriveApp.getFileById(String(req.id));
   let meta = {};
   try { meta = JSON.parse(file.getDescription() || '{}'); } catch (e) {}
-  if (!me.admin && meta.owner !== me.id) return { error: 'Not allowed' };
+  // attendance / site-visit photos are open to the whole team; bills and other files only to owner + admin
+  const TEAM_KINDS = ['in', 'checkin', 'leave', 'reach', 'out'];
+  if (!me.admin && meta.owner !== me.id && TEAM_KINDS.indexOf(meta.kind) < 0) return { error: 'Not allowed' };
   const blob = file.getBlob();
   return { mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()), name: file.getName() };
 }
