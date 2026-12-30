@@ -49,6 +49,9 @@ window.APP_CONFIG = {
     ASK_LOCATION: true        // save phone location with check-in / check-out
   },
 
+  // Our own offices: picked under "Office" at check-in
+  OFFICES: ["Karvenagar office / कर्वेनगर", "Bhugaon office / भुगाव"],
+
   // Registration offices for the attendance drop-down (from IGR Maharashtra's
   // Pune office list). Add Mulshi, Maval etc. here if the team goes there.
   REG_OFFICES: [
