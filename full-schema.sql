@@ -1796,7 +1796,7 @@ begin
   if new.email is not null and new.email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Email ID is not valid'; end if;
   if new.dob is not null and (new.dob > current_date - 365 * 16 or new.dob < date '1940-01-01') then raise exception 'Check the date of birth'; end if;
   new.completed_at := case when
-      coalesce(trim(new.full_name),'') <> '' and new.dob is not null and new.mobile <> '' and new.alt_mobile is not null and new.email is not null
+      coalesce(trim(new.full_name),'') <> '' and new.dob is not null and new.mobile <> '' and new.email is not null
       and new.blood_group is not null and new.pan_no <> '' and new.aadhaar_no <> ''
       and coalesce(new.pan_doc_path,'') <> '' and coalesce(new.aadhaar_doc_path,'') <> ''
       and (coalesce(new.aadhaar_back_path,'') <> '' or new.aadhaar_doc_path ilike '%.pdf')   -- one PDF with both sides is fine
@@ -1854,7 +1854,7 @@ begin
   if new.joining_date is not null and (new.joining_date > current_date + 90 or new.joining_date < date '2015-01-01') then raise exception 'Check the joining date'; end if;
   if new.photo_path is not null and new.photo_path !~ ('^' || new.user_id::text || '/photo-') then raise exception 'Photo path is not valid'; end if;
   new.completed_at := case when
-      coalesce(trim(new.full_name),'') <> '' and new.dob is not null and new.mobile <> '' and new.alt_mobile is not null and new.email is not null
+      coalesce(trim(new.full_name),'') <> '' and new.dob is not null and new.mobile <> '' and new.email is not null
       and new.blood_group is not null and new.pan_no <> '' and new.aadhaar_no <> ''
       and coalesce(new.pan_doc_path,'') <> '' and coalesce(new.aadhaar_doc_path,'') <> ''
       and (coalesce(new.aadhaar_back_path,'') <> '' or new.aadhaar_doc_path ilike '%.pdf')

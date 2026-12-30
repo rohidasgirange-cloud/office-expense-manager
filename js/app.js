@@ -634,7 +634,7 @@
   }
   const EP_FIELDS = [
     ['full_name', 'Full name / पूर्ण नाव', 'text', true], ['dob', 'Date of birth / जन्मतारीख', 'date', true],
-    ['mobile', 'Mobile / मोबाईल', 'tel', true], ['alt_mobile', 'Alternate mobile / दुसरा मोबाईल', 'tel', true],
+    ['mobile', 'Mobile / मोबाईल', 'tel', true], ['alt_mobile', 'Alternate mobile / दुसरा मोबाईल (optional)', 'tel', false],
     ['email', 'Email ID / ईमेल', 'email', true],
     ['blood_group', 'Blood group / ब्लड ग्रुप', 'blood', true],
     ['pan_no', 'PAN number', 'text', true], ['aadhaar_no', 'Aadhaar number / आधार नंबर', 'text', true],
