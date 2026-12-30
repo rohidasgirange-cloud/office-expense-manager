@@ -1,7 +1,7 @@
 /**********************************************************************
  * Second Opnion – Office Expense & Attendance : DAILY SHEET BACKUP
  * --------------------------------------------------------------------
- * Every evening (7:30 PM India time) this copies all expense, payment,
+ * Every evening (9:00 PM India time) this copies all expense, payment,
  * attendance and movement records from the app into a Google Sheet in
  * THIS Google account's Drive, and keeps a dated copy for each day.
  *
@@ -19,14 +19,14 @@
  *     This key can read everything. Keep it ONLY here. Never put it in the
  *     app, in GitHub or in WhatsApp.
  *  4) At the top choose the function  setupBackup  → Run → Allow permissions
- *     (this makes the daily 7:30 PM timer and runs the first backup now)
+ *     (this makes the daily 9 PM timer and runs the first backup now)
  * To take a backup any time: choose  nightlyBackup  → Run.
  **********************************************************************/
 
 const BK_SUPABASE_URL = 'https://eixrjldriwjxngitscem.supabase.co';
 const BK_SHEET_NAME = 'SO Expense & Attendance Backup';
 const BK_FOLDER = 'SO Expense & Attendance Backup - daily copies';
-const BK_HOUR = 19, BK_MINUTE = 30;   // 7:30 PM, after office closes at 7
+const BK_HOUR = 21, BK_MINUTE = 0;    // 9:00 PM every evening
 
 const BK_TABLES = [
   { tab: 'Team', table: 'profiles', order: 'full_name.asc' },
