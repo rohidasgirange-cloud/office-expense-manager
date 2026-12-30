@@ -8,8 +8,8 @@ window.APP_CONFIG = {
   SUPABASE_ANON_KEY: "sb_publishable_SCJfAFuWDA2ZeaqfuBmEZg_fo3MmOl8",
 
   BRAND: "Second Opnion",
-  APP_NAME: "Office Expense Manager",
-  APP_SUB: "ऑफिस खर्च व्यवस्थापन",
+  APP_NAME: "SO Team",
+  APP_SUB: "खर्च · हजेरी · स्टेशनरी · कंपनी वस्तू",
   TAGLINE: "One Stop for Property Solution",
 
   // Office share per deal type (must match schema.sql → income_before)
@@ -81,6 +81,12 @@ window.APP_CONFIG = {
     "Haveli 27 – Wagholi",
     "Other / इतर"
   ],
+
+  // Suggestions in the stationery request form (anyone can type others)
+  STATIONERY_ITEMS: ["A4 paper ream", "Pen (blue)", "Pen (black)", "File / folder", "Stapler pins", "Printer toner", "Envelope", "Register / notebook", "Highlighter", "Glue stick"],
+
+  // Types in the company assets form
+  ASSET_CATEGORIES: ["Laptop", "Desktop / monitor", "Mobile phone", "SIM card", "Biometric device", "Printer / scanner", "Furniture", "Keys / ID card", "Other"],
 
   // Links in audit CSV export stay valid for this many days
   BILL_LINK_DAYS: 90

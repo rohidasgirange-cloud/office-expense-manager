@@ -44,7 +44,7 @@
   };
   const icon = k => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON[k]}</svg>`;
 
-  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false };
+  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], moves: [], attMissing: false, stationery: [], assets: [], leaves: [], statMissing: false, stationeryDraft: null };
   const isAdmin = () => !!(S.me && S.me.role === 'admin' && S.me.active);
   const personName = id => (S.profiles[id] && (S.profiles[id].full_name || S.profiles[id].email)) || '—';
 
@@ -120,6 +120,10 @@
     try { S.attendance = await fetchAll('attendance', [['att_date', false], ['id', false]]); S.attMissing = false; }
     catch (err) { S.attendance = []; S.attMissing = true; console.warn('attendance table not ready', err); }
     try { S.moves = S.attMissing ? [] : await fetchAll('attendance_moves', [['at', true], ['id', true]]); } catch (err) { S.moves = []; }
+    try {
+      const [st, as, lv] = await Promise.all([fetchAll('stationery_requests', [['id', false]]), fetchAll('company_assets', [['id', false]]), fetchAll('leave_requests', [['id', false]])]);
+      S.stationery = st; S.assets = as; S.leaves = lv; S.statMissing = false;
+    } catch (err) { S.stationery = []; S.assets = []; S.leaves = []; S.statMissing = true; console.warn('stationery/assets not ready', err); }
     if (S.profiles[S.me.id]) S.me = S.profiles[S.me.id];
     updateBadges();
   }
@@ -269,6 +273,8 @@
       ['Overview', null],
       ['dashboard', 'Dashboard', 'dash'],
       ['attendance', 'Attendance / हजेरी', 'clock'],
+      ['stationery', 'Stationery / स्टेशनरी', 'list'],
+      ['assets', 'Company Assets / वस्तू', 'team'],
       ['Office Expenses', null],
       ['income', 'Income / उत्पन्न', 'income'],
       ['approvals', 'Approvals / मंजुरी', 'check', 'approvals'],
@@ -283,6 +289,8 @@
       ['Overview', null],
       ['dashboard', 'Dashboard', 'dash'],
       ['attendance', 'Attendance / हजेरी', 'clock'],
+      ['stationery', 'Stationery / स्टेशनरी', 'list'],
+      ['assets', 'Company Assets / वस्तू', 'team'],
       ['Expenses', null],
       ['new-expense', 'Add Expense / खर्च टाका', 'add'],
       ['expenses', 'My Expenses', 'list']
@@ -339,7 +347,7 @@
   function route() {
     if (!S.me || !$('#view')) return;
     const h = (location.hash || '#dashboard').slice(1);
-    const routes = { dashboard: viewDashboard, attendance: viewAttendance, 'new-expense': viewNewExpense, expenses: viewExpenses };
+    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, 'new-expense': viewNewExpense, expenses: viewExpenses };
     if (isAdmin()) Object.assign(routes, { payments: viewPayments, income: viewIncome, approvals: viewApprovals, reports: viewReports, team: viewTeam });
     const key = routes[h] ? h : 'dashboard';
     $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
@@ -377,14 +385,71 @@
   // =====================================================================
   function viewDashboard() {
     isAdmin() ? adminDashboard() : memberDashboard();
-    const strip = attStripHTML();
-    const tiles = `<div class="home-tiles">
-      <a class="home-tile" href="#${isAdmin() ? 'expenses' : 'new-expense'}"><span class="ht-ic">🧾</span><b>Office Expenses</b><span>ऑफिस खर्च · वस्तू, बिल, फोटो</span></a>
-      <a class="home-tile" href="#attendance"><span class="ht-ic">🕘</span><b>Attendance</b><span>हजेरी · Check in / Check out</span></a></div>`;
-    const toAccept = S.expenses.filter(e => e.pay_status === 'paid' && e.submitted_by === S.me.id);
-    const acc = toAccept.length ? `<div class="notice att-strip">💰 ${toAccept.length} खर्चाचे पैसे दिले आहेत (${inr(sum(toAccept, 'amount'))}). <a href="#expenses">मिळाले असतील तर Accept करा →</a></div>` : '';
-    $('#view').insertAdjacentHTML('afterbegin', tiles + acc + strip);
+    setTitle('Dashboard', `${C.BRAND} · ${C.TAGLINE}`);
+    $('#view').insertAdjacentHTML('afterbegin', dashTopHTML());
     bindPunch($('#view'));
+  }
+
+  // ---------- home dashboard: greeting, four sections, what needs attention ----------
+  function dashTopHTML() {
+    const admin = isAdmin(), d = today(), hr = +new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
+    const hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    const openSt = S.stationery.filter(r => r.status === 'requested');
+    const tiles = `<div class="home-tiles">
+      <a class="home-tile" href="#${admin ? 'expenses' : 'new-expense'}"><span class="ht-ic">🧾</span><b>Office Expenses</b><span>ऑफिस खर्च · बिल, फोटो, पेमेंट</span></a>
+      <a class="home-tile" href="#attendance"><span class="ht-ic">🕘</span><b>Attendance</b><span>हजेरी · रजा · Check in / out</span></a>
+      <a class="home-tile" href="#stationery"><span class="ht-ic">✏️</span><b>Stationery</b><span>स्टेशनरी मागणी${isPurchaser() && openSt.length ? ` · ${openSt.length} open` : ''}</span></a>
+      <a class="home-tile" href="#assets"><span class="ht-ic">💼</span><b>Company Assets</b><span>कंपनीच्या वस्तू · फोटोसह</span></a></div>`;
+    const hero = `<div class="dash-hero">${logoHTML()}<div><div class="dh-hello">${hello}, ${esc((S.me.full_name || '').split(' ')[0] || 'there')}</div>
+      <div class="dh-date">${esc(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }))} · Office 10:00–7:00</div></div></div>`;
+    const pill = (n, label, href, tone) => `<a class="pill pill-${tone}" href="${href}"><b>${n}</b><span>${esc(label)}</span></a>`;
+    if (admin) {
+      const ppl = activePeople();
+      const rows = ppl.map(p => ({ p, r: attRow(p.id, d) }));
+      const inn = rows.filter(x => x.r && x.r.check_in), late = inn.filter(x => isLate(x.r)), off = rows.filter(x => x.r && !x.r.check_in && x.r.status !== 'present'), none = rows.filter(x => !x.r);
+      const out = inn.filter(x => x.r.work_mode && x.r.work_mode !== 'office');
+      const pendExp = S.expenses.filter(e => e.status === 'pending'), toPay = S.expenses.filter(e => e.status === 'approved' && !e.pay_status);
+      const pendLv = S.leaves.filter(l => l.status === 'pending');
+      const chips = (list, cls) => list.length ? `<div class="nchips">${list.map(x => `<span class="nchip ${cls}">${esc(x.p.full_name || x.p.email)}${x.r && x.r.check_in ? ` · ${timeLabel(x.r.check_in)}` : ''}</span>`).join('')}</div>` : '<span class="muted">—</span>';
+      const absent = rows.filter(x => !x.r || (x.r.status === 'absent' && !x.r.check_in));
+      const leaveOnly = off.filter(x => x.r.status !== 'absent');
+      const pct = ppl.length ? Math.round(inn.length * 100 / ppl.length) : 0;
+      return hero + tiles + `
+        <div class="dash-grid">
+          <div class="card dash-att"><div class="card-head"><h3>Today's attendance / आजची हजेरी</h3><a href="#attendance">Open →</a></div>
+            <div class="ring" style="--p:${pct}"><div><b>${inn.length}</b><span>of ${ppl.length}</span></div></div>
+            <div class="att-legend">
+              <div><span class="dot g"></span>Present / हजर <b>${inn.length}</b> ${chips(inn, 'g')}</div>
+              <div><span class="dot a"></span>Late <b>${late.length}</b> ${chips(late, 'a')}</div>
+              <div><span class="dot b"></span>Outside / reg. office <b>${out.length}</b> ${chips(out, 'b')}</div>
+              <div><span class="dot v"></span>On leave <b>${leaveOnly.length}</b> ${chips(leaveOnly, 'v')}</div>
+              <div><span class="dot r"></span>Absent / not marked <b>${absent.length}</b> ${chips(absent, 'r')}</div>
+            </div></div>
+          <div class="card"><div class="card-head"><h3>Needs you / तुमच्याकडे बाकी</h3></div>
+            <div class="pills">
+              ${pill(pendExp.length, `Expenses to approve · ${inr(sum(pendExp, 'amount'))}`, '#approvals', 'amber')}
+              ${pill(toPay.length, `To pay · ${inr(sum(toPay, 'amount'))}`, '#payments', 'brown')}
+              ${pill(pendLv.length, `Leave requests${pendLv.some(l => l.is_late) ? ' · ' + pendLv.filter(l => l.is_late).length + ' late' : ''}`, '#attendance', 'violet')}
+              ${pill(openSt.length, 'Stationery requests', '#stationery', 'green')}
+            </div></div>
+        </div>`;
+    }
+    const cyc = cycleRange(0), sm = S.attMissing ? null : attSummary(S.me.id, cyc.from, cyc.to);
+    const mine = S.expenses.filter(e => e.submitted_by === S.me.id);
+    const toAccept = mine.filter(e => e.pay_status === 'paid'), pend = mine.filter(e => e.status === 'pending');
+    const myLv = S.leaves.filter(l => l.user_id === S.me.id && l.status === 'pending');
+    const myAs = S.assets.filter(a => a.holder_user === S.me.id && a.status === 'active');
+    const mySt = S.stationery.filter(r => r.requested_by === S.me.id && r.status === 'requested');
+    return hero + (S.attMissing ? '' : myTodayCard()) + tiles + `
+      ${toAccept.length ? `<div class="notice att-strip">💰 ${toAccept.length} खर्चाचे पैसे दिले आहेत (${inr(sum(toAccept, 'amount'))}). <a href="#expenses">मिळाले असतील तर Accept करा →</a></div>` : ''}
+      <div class="card"><div class="card-head"><h3>My summary / माझं</h3><span class="hint">Pay cycle ${esc(cyc.label)}</span></div>
+        <div class="pills">
+          ${sm ? pill(sm.present, 'Days present', '#attendance', 'green') + pill(sm.late, 'Late marks', '#attendance', 'amber') + pill(sm.paid + sm.unpaid, 'Leave taken', '#attendance', 'violet') : ''}
+          ${pill(pend.length, 'Expenses waiting', '#expenses', 'brown')}
+          ${pill(myLv.length, 'Leave waiting', '#attendance', 'violet')}
+          ${pill(myAs.length, 'Assets with me', '#assets', 'blue')}
+          ${pill(mySt.length, 'Stationery asked', '#stationery', 'green')}
+        </div></div>`;
   }
 
   function adminDashboard() {
@@ -702,6 +767,14 @@
     const etype = () => (f.querySelector('[name=etype]:checked') || {}).value || 'product';
     const syncType = () => { const prod = etype() === 'product'; $('#photoReq').textContent = prod ? 'Required / compulsory' : 'Optional / ऐच्छिक'; $('#photoReq').className = 'badge ' + (prod ? 'b-pending' : 'b-nobill'); };
     $$('[name=etype]', f).forEach(r => r.addEventListener('change', syncType)); syncType();
+    if (S.stationeryDraft) {
+      const d = S.stationeryDraft;
+      if ((C.CATEGORIES || []).includes('Stationery')) f.elements.category.value = 'Stationery';
+      items.innerHTML = '';
+      d.items.forEach(x => { addItem(); const r = $$('.item-row', items).pop(); $('[data-k=name]', r).value = x.name; $('[data-k=qty]', r).value = x.qty; });
+      f.elements.description.value = `Stationery requests #${d.ids.join(', #')}`;
+      $('#expForm').insertAdjacentHTML('beforebegin', `<div class="notice" style="margin-bottom:12px">✏️ ${d.ids.length} stationery request(s): रक्कम भरा, वस्तूंचा फोटो आणि बिल टाका. Submit केल्यावर मागण्या "Bought" होतील.</div>`);
+    }
     f.elements.photo.addEventListener('change', () => { const ph = f.elements.photo.files[0];
       $('#photoPreview').innerHTML = ph ? `<img alt="" src="${URL.createObjectURL(ph)}"><div><b>${esc(ph.name)}</b></div>` : ''; });
     const showPreview = () => {
@@ -746,12 +819,13 @@
         }
         const itemText = list.map(x => `${x.name}${x.qty > 1 ? ' ×' + x.qty : ''} ₹${x.amount}`).join('; ');
         const note = f.elements.description.value.trim();
-        const { error } = await S.sb.from('expenses').insert({
+        const { data: ins, error } = await S.sb.from('expenses').insert({
           expense_date: f.elements.expense_date.value, category: f.elements.category.value, description: note ? `${itemText} — ${note}` : itemText,
           amount: num(f.elements.amount.value), bill_path, bill_name, submitted_by: S.me.id,
           expense_type: etype(), items: list, photo_path
-        });
+        }).select('id');
         if (error) return fail(error);
+        if (S.stationeryDraft) await linkStationery(ins && ins[0] && ins[0].id);
         toast('Expense submitted for approval ✔', 'ok');
         await loadData();
         location.hash = '#expenses';
@@ -1111,7 +1185,7 @@
         Then click Refresh here and set the name. Members are never deleted — untick <b>Active</b> to stop someone's login.
       </div>
       <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th class="num">Expenses</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Buys stationery</th><th class="num">Expenses</th><th></th></tr></thead>
         <tbody>${S.profileList.map(p => {
           const self = p.id === S.me.id;
           const cnt = S.expenses.filter(e => e.submitted_by === p.id).length;
@@ -1120,20 +1194,277 @@
             <td>${esc(p.email)}</td>
             <td><select class="input" name="role" ${self ? 'disabled' : ''}><option value="member" ${p.role === 'member' ? 'selected' : ''}>Member</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
             <td><label class="check"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${self ? 'disabled' : ''}> Active</label></td>
+            <td><label class="check"><input type="checkbox" name="can_buy_stationery" ${p.can_buy_stationery ? 'checked' : ''}> ✏️ Buyer</label></td>
             <td class="num">${cnt}</td>
             <td><button class="btn btn-gold btn-sm" data-save>Save</button></td></tr>`;
-        }).join('') || emptyRow(6, 'No users yet')}</tbody>
+        }).join('') || emptyRow(7, 'No users yet')}</tbody>
       </table></div></div>`;
     $('#view').onclick = e => {
       const b = e.target.closest('[data-save]'); if (!b) return;
       const tr = b.closest('tr'), id = tr.dataset.id;
-      const patch = { full_name: tr.querySelector('[name=full_name]').value.trim() };
+      const patch = { full_name: tr.querySelector('[name=full_name]').value.trim(), can_buy_stationery: tr.querySelector('[name=can_buy_stationery]').checked };
       if (id !== S.me.id) { patch.role = tr.querySelector('[name=role]').value; patch.active = tr.querySelector('[name=active]').checked; }
       busy(b, async () => {
         const { error } = await S.sb.from('profiles').update(patch).eq('id', id);
         if (error) return fail(error);
         toast('Saved', 'ok'); await loadData();
       });
+    };
+  }
+
+  // =====================================================================
+  //  LEAVE / रजा: apply before taking leave → Admin approves
+  // =====================================================================
+  const LV_TYPES = { paid_leave: 'Paid leave / पगारी रजा', unpaid_leave: 'Unpaid leave / बिनपगारी रजा', half_day: 'Half day / अर्धा दिवस' };
+  const lvBadge = r => `<span class="badge b-${{ pending: 'pending', approved: 'approved', rejected: 'rejected' }[r.status]}">${esc({ pending: 'Waiting / प्रलंबित', approved: 'Approved / मंजूर', rejected: 'Rejected / नामंजूर' }[r.status] || r.status)}</span>${r.is_late ? ' <span class="badge b-rejected">उशिरा अर्ज</span>' : ''}`;
+  const lvDays = r => { let n = 0; for (let d = new Date(r.from_date + 'T00:00:00'); isoLocal(d) <= r.to_date; d.setDate(d.getDate() + 1)) if (!ATT.WEEKLY_OFF.includes(d.getDay())) n++; return r.leave_type === 'half_day' ? n / 2 : n; };
+  const LATE_WARN = 'हा उशिरा अर्ज आहे (रजा आधीच घेतली). याची प्रक्रिया जास्त वेळ घेते, आणि मंजुरी होईपर्यंत त्या दिवसांचा पगार थांबू शकतो.';
+
+  function leaveCardHTML() {
+    const mine = S.leaves.filter(l => l.user_id === S.me.id).sort((a, b) => b.from_date.localeCompare(a.from_date));
+    return `<div class="card">
+      <div class="card-head"><h3>Leave / रजा</h3></div>
+      <div class="notice" style="margin-bottom:12px"><b>नियम:</b> रजा घेण्याआधीच ॲपमध्ये अर्ज टाकायचा आणि मंजुरी घ्यायची. रजा घेतल्यानंतर टाकलेला अर्ज "उशिरा अर्ज" म्हणून वेगळा दिसतो, त्याची प्रक्रिया जास्त वेळ घेते आणि पगार थांबू शकतो.</div>
+      <form class="form" id="lvForm">
+        <div class="field"><label>From / पासून</label><input class="input" type="date" name="from" value="${today()}" required></div>
+        <div class="field"><label>To / पर्यंत</label><input class="input" type="date" name="to" value="${today()}" required></div>
+        <div class="field"><label>Type / प्रकार</label><select class="input" name="type">${Object.entries(LV_TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>
+        <div class="field"><label>Reason / कारण</label><input class="input" name="reason" required placeholder="e.g. family function"></div>
+        <div class="field full reason" id="lvLate" hidden>⚠ ${esc(LATE_WARN)}</div>
+        <div class="form-actions"><button class="btn btn-gold" type="submit">Apply for leave / अर्ज पाठवा</button></div>
+      </form>
+      <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>Dates</th><th>Type</th><th class="num">Days</th><th>Reason</th><th>Status</th></tr></thead>
+      <tbody>${mine.map(l => `<tr><td>${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''}</td><td>${esc((LV_TYPES[l.leave_type] || '').split(' / ')[0])}</td>
+        <td class="num">${lvDays(l)}</td><td>${esc(l.reason)}${l.reject_reason ? `<div class="reason">${esc(l.reject_reason)}</div>` : ''}${l.approve_note ? `<div class="sub muted">${esc(l.approve_note)}</div>` : ''}</td><td>${lvBadge(l)}</td></tr>`).join('') || emptyRow(5, 'No leave applications')}</tbody></table></div>
+    </div>`;
+  }
+  function bindLeaveForm() {
+    const f = $('#lvForm'); if (!f) return;
+    const el = f.elements;
+    const chk = () => { $('#lvLate').hidden = !(el.from.value && el.from.value < today()); if (el.to.value < el.from.value) el.to.value = el.from.value; };
+    el.from.addEventListener('input', chk); el.to.addEventListener('input', chk); chk();
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      if (el.to.value < el.from.value) return toast('To date is before From date', 'err');
+      const late = el.from.value < today();
+      const go = () => busy(f.querySelector('button[type=submit]'), async () => {
+        const { error } = await S.sb.from('leave_requests').insert({ user_id: S.me.id, from_date: el.from.value, to_date: el.to.value, leave_type: el.type.value, reason: el.reason.value.trim() });
+        if (error) return fail(error);
+        toast(late ? 'उशिरा अर्ज पाठवला. Admin कडे वेगळा दिसेल.' : 'Leave applied ✔ अर्ज पाठवला', 'ok'); await loadData(); route();
+      });
+      if (!late) return go();
+      modal('उशिरा अर्ज', `<p class="reason" style="font-size:15px">⚠ ${esc(LATE_WARN)}</p><div class="form-actions"><button class="btn btn-ghost" data-close>Back</button><button class="btn btn-gold" data-ok>तरीही पाठवा</button></div>`,
+        (w, close) => { $('[data-ok]', w).onclick = () => { close(); go(); }; });
+    });
+  }
+
+  function adminLeaveHTML() {
+    const pend = S.leaves.filter(l => l.status === 'pending').sort((a, b) => (b.is_late - a.is_late) || a.from_date.localeCompare(b.from_date));
+    const done = S.leaves.filter(l => l.status !== 'pending').sort((a, b) => b.from_date.localeCompare(a.from_date)).slice(0, 40);
+    const row = (l, act) => `<tr><td><b>${esc(personName(l.user_id))}</b></td><td>${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''}<div class="sub">applied ${esc(fmtDate(l.created_at))}</div></td>
+      <td>${esc((LV_TYPES[l.leave_type] || '').split(' / ')[0])}</td><td class="num">${lvDays(l)}</td><td>${esc(l.reason)}${l.reject_reason ? `<div class="reason">${esc(l.reject_reason)}</div>` : ''}${l.approve_note ? `<div class="sub muted">${esc(l.approve_note)}</div>` : ''}</td>
+      <td>${lvBadge(l)}</td><td>${act ? `<button class="btn btn-green btn-sm" data-lvok="${l.id}">Approve</button> <button class="btn btn-red btn-sm" data-lvno="${l.id}">Reject</button>` : ''}</td></tr>`;
+    const head = '<thead><tr><th>Name</th><th>Dates</th><th>Type</th><th class="num">Days</th><th>Reason</th><th>Status</th><th></th></tr></thead>';
+    return `${pend.some(l => l.is_late) ? `<div class="notice" style="margin-bottom:12px">⚠ ${pend.filter(l => l.is_late).length} उशिरा अर्ज: रजा आधीच घेतली गेली. मंजुरी देताना टीप लिहावी लागते. मंजुरी होईपर्यंत त्या दिवसांचा पगार थांबवता येतो.</div>` : ''}
+      <h3 style="margin:0 0 8px">Waiting for approval (${pend.length})</h3>
+      <div class="table-wrap"><table>${head}<tbody>${pend.map(l => row(l, true)).join('') || emptyRow(7, 'No pending leave')}</tbody></table></div>
+      <h3 style="margin:18px 0 8px">Recent decisions</h3>
+      <div class="table-wrap"><table>${head}<tbody>${done.map(l => row(l, false)).join('') || emptyRow(7, 'Nothing yet')}</tbody></table></div>`;
+  }
+  function decideLeave(id, ok) {
+    const l = S.leaves.find(x => String(x.id) === String(id));
+    modal(`${ok ? 'Approve' : 'Reject'} leave · ${personName(l.user_id)}`, `<form class="form" id="lvd">
+      ${l.is_late ? `<div class="field full reason">⚠ उशिरा अर्ज (रजा ${esc(fmtDate(l.from_date))} पासून, अर्ज ${esc(fmtDate(l.created_at))} ला).</div>` : ''}
+      <div class="field full"><label>${ok ? 'Note' + (l.is_late ? ' (compulsory for late application)' : ' (optional)') : 'Reason for rejecting'}</label><input class="input" name="n" ${!ok || l.is_late ? 'required' : ''}></div>
+      <div class="form-actions"><button class="btn ${ok ? 'btn-green' : 'btn-red'}" type="submit">${ok ? 'Approve' : 'Reject'}</button></div></form>`, (w, close) => {
+      const f = $('#lvd', w);
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+        const n = f.elements.n.value.trim();
+        const { error } = await S.sb.from('leave_requests').update(ok ? { status: 'approved', approve_note: n || null } : { status: 'rejected', reject_reason: n }).eq('id', l.id);
+        if (error) return fail(error);
+        toast(ok ? 'Leave approved ✔ हजेरीत रजा लागली' : 'Leave rejected', 'ok'); close(); await loadData(); route();
+      }); });
+    });
+  }
+  // late leave still pending in a pay cycle → pay may be held
+  const payHold = (uid, from, to) => S.leaves.some(l => l.user_id === uid && l.is_late && l.status === 'pending' && l.from_date <= to && l.to_date >= from);
+
+  // =====================================================================
+  //  STATIONERY REQUESTS / स्टेशनरी
+  // =====================================================================
+  const isPurchaser = () => isAdmin() || !!(S.me && S.me.can_buy_stationery && S.me.active);
+  const itemsText = items => (Array.isArray(items) ? items : []).map(x => `${x.name}${num(x.qty) > 1 ? ' ×' + x.qty : ''}`).join(', ');
+  const stBadge = s => `<span class="badge b-${{ requested: 'pending', purchased: 'approved', cancelled: 'rejected' }[s] || 'type'}">${esc({ requested: 'Requested / मागितलं', purchased: 'Bought / आणलं', cancelled: 'Cancelled' }[s] || s)}</span>`;
+
+  function viewStationery() {
+    setTitle('Stationery / स्टेशनरी', 'Ask for stationery; the buyer sees everyone\u2019s list');
+    if (S.statMissing) { $('#view').innerHTML = '<div class="card setup"><h3>Setup pending</h3><p>Supabase मध्ये <code>stationery-assets.sql</code> एकदा Run करा.</p></div>'; return; }
+    const mine = S.stationery.filter(r => r.requested_by === S.me.id);
+    const open = S.stationery.filter(r => r.status === 'requested');
+    const buyer = isPurchaser();
+    const buyers = S.profileList.filter(p => p.active && (p.role === 'admin' || p.can_buy_stationery)).map(p => p.full_name || p.email).join(', ') || 'Admin';
+    // combine same items for the buyer
+    const combined = {};
+    open.forEach(r => (r.items || []).forEach(x => {
+      const k = String(x.name || '').trim().toLowerCase(); if (!k) return;
+      const c = combined[k] || (combined[k] = { name: String(x.name).trim(), qty: 0, who: [] });
+      c.qty += Math.max(1, num(x.qty)); c.who.push(`${personName(r.requested_by)} (${Math.max(1, num(x.qty))})`);
+    }));
+    $('#view').innerHTML = `
+      <div class="card" style="max-width:760px">
+        <div class="card-head"><h3>New request / नवीन मागणी</h3><span class="hint">आणणारे: ${esc(buyers)}</span></div>
+        <form class="form" id="stForm" autocomplete="off">
+          <div class="field full"><label>Items / काय हवं (नाव, नग)</label><div id="stItems"></div>
+            <button class="btn btn-ghost btn-sm" type="button" id="stAdd">+ Add item / आणखी</button></div>
+          <div class="field full"><label>Note / टीप</label><input class="input" name="note" placeholder="e.g. needed for registration desk"></div>
+          <div class="form-actions"><button class="btn btn-gold" type="submit">Submit request / मागणी पाठवा</button></div>
+        </form>
+      </div>
+      ${buyer ? `<div class="card">
+        <div class="card-head"><h3>All open requests / सगळ्या मागण्या (${open.length})</h3>
+          <button class="btn btn-gold btn-sm" id="stBought" ${open.length ? '' : 'disabled'}>🛒 Bought selected, add bill / आणलं, बिल टाका</button></div>
+        ${Object.keys(combined).length ? `<div class="notice" style="margin-bottom:12px"><b>Shopping list / खरेदी यादी:</b><ul class="mini-list">${Object.values(combined).map(c => `<li><div><b>${esc(c.name)}</b><div class="sub muted">${esc(c.who.join(', '))}</div></div><div class="amt">× ${c.qty}</div></li>`).join('')}</ul></div>` : ''}
+        <div class="table-wrap"><table><thead><tr><th></th><th>Date</th><th>Person</th><th>Items</th><th>Note</th><th></th></tr></thead>
+        <tbody>${open.map(r => `<tr><td><input type="checkbox" data-pick="${r.id}" checked></td><td>${esc(fmtDate(r.req_date))}</td><td>${esc(personName(r.requested_by))}</td>
+          <td>${esc(itemsText(r.items))}</td><td>${esc(r.note || '')}</td><td><button class="btn btn-ghost btn-sm" data-cancel="${r.id}">Cancel</button></td></tr>`).join('') || emptyRow(6, 'No open requests')}</tbody></table></div>
+      </div>` : ''}
+      <div class="card"><div class="card-head"><h3>${buyer ? 'All requests' : 'My requests / माझ्या मागण्या'}</h3></div>
+        <div class="table-wrap"><table><thead><tr><th>Date</th>${buyer ? '<th>Person</th>' : ''}<th>Items</th><th>Status</th><th>Bill</th></tr></thead>
+        <tbody>${(buyer ? S.stationery : mine).slice(0, 60).map(r => `<tr><td>${esc(fmtDate(r.req_date))}<div class="sub">#${r.id}</div></td>${buyer ? `<td>${esc(personName(r.requested_by))}</td>` : ''}
+          <td>${esc(itemsText(r.items))}${r.cancel_reason ? `<div class="reason">${esc(r.cancel_reason)}</div>` : ''}</td><td>${stBadge(r.status)}${r.purchased_at ? `<div class="sub">${esc(fmtDate(r.purchased_at))}</div>` : ''}</td>
+          <td>${r.expense_id ? `Expense #${r.expense_id}` : ''}</td></tr>`).join('') || emptyRow(buyer ? 5 : 4, 'No requests yet')}</tbody></table></div></div>`;
+    const f = $('#stForm'), box = $('#stItems');
+    const row = () => box.insertAdjacentHTML('beforeend', `<div class="item-row st-row"><input class="input" data-k="name" placeholder="Item / वस्तू" list="stList"><input class="input" data-k="qty" type="number" min="1" value="1" inputmode="numeric"><button class="btn btn-ghost btn-sm" type="button" data-del>✕</button></div>`);
+    box.insertAdjacentHTML('beforebegin', `<datalist id="stList">${(C.STATIONERY_ITEMS || []).map(x => `<option>${esc(x)}</option>`).join('')}</datalist>`);
+    row(); $('#stAdd').onclick = row;
+    box.onclick = e => { const d = e.target.closest('[data-del]'); if (d && $$('.st-row', box).length > 1) d.closest('.st-row').remove(); };
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const items = $$('.st-row', box).map(r => ({ name: $('[data-k=name]', r).value.trim(), qty: Math.max(1, num($('[data-k=qty]', r).value)) })).filter(x => x.name);
+      if (!items.length) return toast('Add at least one item / किमान एक वस्तू टाका', 'err');
+      busy(f.querySelector('button[type=submit]'), async () => {
+        const { error } = await S.sb.from('stationery_requests').insert({ items, note: f.elements.note.value.trim() || null, requested_by: S.me.id });
+        if (error) return fail(error);
+        toast('Request sent ✔ मागणी पाठवली', 'ok'); await loadData(); route();
+      });
+    });
+    if (!buyer) return;
+    $('#view').onclick = e => {
+      const c = e.target.closest('[data-cancel]');
+      if (c) return modal('Cancel request', `<form class="form" id="scf"><div class="field full"><label>Reason / कारण</label><input class="input" name="r" required></div><div class="form-actions"><button class="btn btn-red" type="submit">Cancel request</button></div></form>`, (w, close) => {
+        const ff = $('#scf', w); ff.addEventListener('submit', ev => { ev.preventDefault(); busy(ff.querySelector('button'), async () => {
+          const { error } = await S.sb.from('stationery_requests').update({ status: 'cancelled', cancel_reason: ff.elements.r.value.trim() }).eq('id', c.dataset.cancel);
+          if (error) return fail(error); toast('Cancelled'); close(); await loadData(); route(); }); });
+      });
+      if (e.target.closest('#stBought')) {
+        const ids = $$('[data-pick]').filter(x => x.checked).map(x => x.dataset.pick);
+        if (!ids.length) return toast('Tick the requests you bought / आणलेल्या मागण्या टिक करा', 'err');
+        const agg = {};
+        S.stationery.filter(r => ids.includes(String(r.id))).forEach(r => (r.items || []).forEach(x => {
+          const k = String(x.name).trim().toLowerCase(); (agg[k] = agg[k] || { name: String(x.name).trim(), qty: 0 }).qty += Math.max(1, num(x.qty)); }));
+        S.stationeryDraft = { ids, items: Object.values(agg) };
+        location.hash = '#new-expense';
+      }
+    };
+  }
+
+  // after the buyer's bill is saved as an expense
+  async function linkStationery(expenseId) {
+    const d = S.stationeryDraft; S.stationeryDraft = null;
+    if (!d || !expenseId) return;
+    const { error } = await S.sb.from('stationery_requests').update({ status: 'purchased', expense_id: expenseId }).in('id', d.ids.map(Number));
+    if (error) fail(error); else toast(`${d.ids.length} stationery request(s) marked bought ✔`, 'ok');
+  }
+
+  // =====================================================================
+  //  COMPANY ASSETS / कंपनीच्या वस्तू
+  // =====================================================================
+  const asBadge = s => `<span class="badge b-${{ active: 'approved', returned: 'type', lost: 'rejected', damaged: 'due' }[s] || 'type'}">${esc({ active: 'With holder', returned: 'Returned', lost: 'Lost', damaged: 'Damaged' }[s] || s)}</span>`;
+  const holderText = a => a.holder_type === 'site' ? `📍 ${a.site_name || ''}` : `👤 ${personName(a.holder_user)}`;
+
+  function assetForm(a) {
+    const admin = isAdmin();
+    const cats = (C.ASSET_CATEGORIES || []).map(c => `<option ${a && a.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
+    const people = S.profileList.filter(p => p.active).map(p => `<option value="${p.id}" ${a && a.holder_user === p.id ? 'selected' : ''}>${esc(p.full_name || p.email)}</option>`).join('');
+    return `<form class="form" id="asForm" autocomplete="off">
+      <div class="field"><label>Item / वस्तू</label><input class="input" name="asset_name" required value="${esc(a ? a.asset_name : '')}" placeholder="e.g. Dell laptop, Jio SIM, biometric device"></div>
+      <div class="field"><label>Type / प्रकार</label><select class="input" name="category"><option value="">Select…</option>${cats}</select></div>
+      <div class="field"><label>Serial / model no.</label><input class="input" name="serial_no" value="${esc(a ? a.serial_no || '' : '')}"></div>
+      <div class="field"><label>Qty / नग</label><input class="input" type="number" min="1" name="qty" value="${a ? a.qty : 1}"></div>
+      <div class="field"><label>Condition / स्थिती</label><input class="input" name="condition" value="${esc(a ? a.condition || '' : '')}" placeholder="New / good / repair needed"></div>
+      <div class="field"><label>Received on / कधी मिळालं</label><input class="input" type="date" name="received_on" value="${a ? a.received_on || '' : today()}" max="${today()}"></div>
+      ${admin ? `<div class="field full"><label>Where is it? / कुठे आहे</label><div class="seg">
+          <label><input type="radio" name="ht" value="employee" ${!a || a.holder_type === 'employee' ? 'checked' : ''}> 👤 With an employee</label>
+          <label><input type="radio" name="ht" value="site" ${a && a.holder_type === 'site' ? 'checked' : ''}> 📍 At a site / office</label></div></div>
+        <div class="field" data-ht="employee"><label>Employee</label><select class="input" name="holder_user">${people}</select></div>
+        <div class="field" data-ht="site"><label>Site / office name</label><input class="input" name="site_name" value="${esc(a ? a.site_name || '' : '')}" placeholder="e.g. Le Skylark site office" list="siteList"><datalist id="siteList">${[...new Set(S.assets.map(x => x.site_name).filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</datalist></div>
+        ${a ? `<div class="field"><label>Status</label><select class="input" name="status">${['active', 'returned', 'lost', 'damaged'].map(s => `<option value="${s}" ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>` : ''}` : ''}
+      ${a ? '' : `<div class="field full"><label>Photo / फोटो <span class="badge b-pending">Compulsory</span></label>
+        <label class="file-drop"><input type="file" name="photo" accept="image/*" capture="environment"><div class="big">📷 Take a photo of the item</div></label>
+        <div class="file-preview" id="asPrev"></div></div>`}
+      <div class="field full"><label>Note / टीप</label><input class="input" name="note" value="${esc(a ? a.note || '' : '')}"></div>
+      <div class="form-actions"><button class="btn btn-gold" type="submit">${a ? 'Save' : 'Add asset / वस्तू जोडा'}</button></div>
+    </form>`;
+  }
+
+  function bindAssetForm(root, a, done) {
+    const f = $('#asForm', root), el = f.elements;
+    const ht = () => (f.querySelector('[name=ht]:checked') || {}).value || 'employee';
+    const sync = () => $$('[data-ht]', f).forEach(x => { x.hidden = x.dataset.ht !== ht(); });
+    $$('[name=ht]', f).forEach(r => r.addEventListener('change', sync)); sync();
+    if (el.photo) el.photo.addEventListener('change', () => { const p = el.photo.files[0]; $('#asPrev', root).innerHTML = p ? `<img alt="" src="${URL.createObjectURL(p)}"><div><b>${esc(p.name)}</b></div>` : ''; });
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const admin = isAdmin();
+      const row = { asset_name: el.asset_name.value.trim(), category: el.category.value || null, serial_no: el.serial_no.value.trim() || null,
+        qty: Math.max(1, num(el.qty.value)), condition: el.condition.value.trim() || null, received_on: el.received_on.value || null, note: el.note.value.trim() || null };
+      if (admin) {
+        row.holder_type = ht();
+        row.holder_user = row.holder_type === 'employee' ? el.holder_user.value : null;
+        row.site_name = row.holder_type === 'site' ? el.site_name.value.trim() : null;
+        if (row.holder_type === 'site' && !row.site_name) return toast('Type the site name / साईटचं नाव लिहा', 'err');
+        if (a && el.status) row.status = el.status.value;
+      } else Object.assign(row, { holder_type: 'employee', holder_user: S.me.id, site_name: null });
+      if (!row.asset_name) return toast('Type the item name', 'err');
+      let photo = el.photo ? el.photo.files[0] : null;
+      if (!a && !photo) return toast('Photo is compulsory / फोटो टाका', 'err');
+      busy(f.querySelector('button[type=submit]'), async () => {
+        if (!a) {
+          photo = await compressImage(photo);
+          const up = await putFile(`${row.holder_user || S.me.id}/${Date.now()}-asset-${photo.name.replace(/[^\w.\-]+/g, '_').slice(-50)}`, photo);
+          if (up.error) return fail(up.error);
+          row.photo_path = up.path;
+        }
+        const { error } = a ? await S.sb.from('company_assets').update(row).eq('id', a.id) : await S.sb.from('company_assets').insert(row);
+        if (error) return fail(error);
+        toast(a ? 'Saved ✔' : 'Asset added ✔ वस्तू जोडली', 'ok'); done && done(); await loadData(); route();
+      });
+    });
+  }
+
+  function viewAssets() {
+    const admin = isAdmin();
+    setTitle('Company Assets / कंपनीच्या वस्तू', admin ? 'Who and which site has which company item' : 'Company items you have');
+    if (S.statMissing) { $('#view').innerHTML = '<div class="card setup"><h3>Setup pending</h3><p>Supabase मध्ये <code>stationery-assets.sql</code> एकदा Run करा.</p></div>'; return; }
+    const list = admin ? S.assets : S.assets.filter(a => a.holder_user === S.me.id);
+    const table = rows => `<div class="table-wrap"><table><thead><tr><th>Item</th><th>Type</th><th>Serial</th><th class="num">Qty</th>${admin ? '<th>Where</th>' : ''}<th>Status</th><th></th></tr></thead>
+      <tbody>${rows.map(a => `<tr><td><b>${esc(a.asset_name)}</b>${a.condition ? `<div class="sub muted">${esc(a.condition)}</div>` : ''}</td><td>${esc(a.category || '')}</td><td>${esc(a.serial_no || '')}</td>
+        <td class="num">${a.qty}</td>${admin ? `<td>${esc(holderText(a))}</td>` : ''}<td>${asBadge(a.status)}</td>
+        <td><button class="btn btn-ghost btn-sm" data-asphoto="${esc(a.photo_path)}">📷</button> ${admin ? `<button class="btn btn-dark btn-sm" data-asedit="${a.id}">Edit</button>` : ''}</td></tr>`).join('') || emptyRow(admin ? 7 : 6, 'No assets yet')}</tbody></table></div>`;
+    let groups = '';
+    if (admin) {
+      const by = {};
+      list.forEach(a => { const k = a.holder_type === 'site' ? '📍 ' + (a.site_name || '') : '👤 ' + personName(a.holder_user); (by[k] = by[k] || []).push(a); });
+      groups = Object.keys(by).sort().map(k => `<div class="card"><div class="card-head"><h3>${esc(k)}</h3><span class="hint">${by[k].length} item(s)</span></div>${table(by[k])}</div>`).join('');
+    }
+    $('#view').innerHTML = `
+      <div class="card" style="max-width:860px"><div class="card-head"><h3>${admin ? 'Add asset (employee or site)' : 'Add an item I have / माझ्याकडची वस्तू'}</h3></div>${assetForm(null)}</div>
+      ${admin ? (groups || '<div class="card"><div class="empty">No assets yet</div></div>') : `<div class="card"><div class="card-head"><h3>My assets / माझ्याकडच्या वस्तू</h3></div>${table(list)}</div>`}`;
+    bindAssetForm($('#view'), null);
+    $('#view').onclick = e => {
+      const ph = e.target.closest('[data-asphoto]'); if (ph) return openBill(ph.dataset.asphoto);
+      const ed = e.target.closest('[data-asedit]');
+      if (ed) { const a = S.assets.find(x => String(x.id) === ed.dataset.asedit); modal(`Edit · ${a.asset_name}`, assetForm(a), (w, close) => bindAssetForm(w, a, close)); }
     };
   }
 
@@ -1441,7 +1772,8 @@
     const ppl = activePeople(), d = today();
     const inNow = ppl.filter(p => { const r = attRow(p.id, d); return r && r.check_in; }).length;
     const leave = ppl.filter(p => { const r = attRow(p.id, d); return r && !r.check_in && r.status !== 'present'; }).length;
-    return `<div class="notice att-strip">🕘 आजची हजेरी: <b>${inNow}/${ppl.length}</b> हजर${leave ? ` · ${leave} रजेवर` : ''} · <a href="#attendance">Attendance पहा →</a></div>`;
+    const pl = S.leaves.filter(l => l.status === 'pending').length;
+    return `<div class="notice att-strip">🕘 आजची हजेरी: <b>${inNow}/${ppl.length}</b> हजर${leave ? ` · ${leave} रजेवर` : ''}${pl ? ` · <b>${pl} रजा अर्ज मंजुरीसाठी</b>` : ''} · <a href="#attendance">Attendance पहा →</a></div>`;
   }
   const punchClick = e => {
     const ph = e.target.closest('[data-attphoto]'); if (ph) { openBill(ph.dataset.attphoto); return true; }
@@ -1484,6 +1816,7 @@
     };
     $('#aCycle').addEventListener('input', draw);
     draw();
+    if (!S.statMissing) { $('#view').insertAdjacentHTML('beforeend', leaveCardHTML()); bindLeaveForm(); }
     bindPunch($('#view'));
   }
 
@@ -1491,7 +1824,7 @@
     $('#view').innerHTML = `${myTodayCard()}
       <div class="card">
         <div class="card-head">
-          <div class="filters"><button class="btn btn-gold btn-sm" data-tab="day">Day view / दिवस</button><button class="btn btn-ghost btn-sm" data-tab="month">Monthly report / महिना</button></div>
+          <div class="filters"><button class="btn btn-gold btn-sm" data-tab="day">Day view / दिवस</button><button class="btn btn-ghost btn-sm" data-tab="month">Monthly report / महिना</button><button class="btn btn-ghost btn-sm" data-tab="leave">Leave / रजा${S.leaves.filter(l => l.status === 'pending').length ? ' (' + S.leaves.filter(l => l.status === 'pending').length + ')' : ''}</button></div>
           <div class="filters" id="aCtl"></div>
         </div>
         <div id="aBody"></div>
@@ -1499,6 +1832,11 @@
     let tab = 'day', day = today(), back = 0;
     const draw = () => {
       $$('[data-tab]').forEach(b => { b.className = 'btn btn-sm ' + (b.dataset.tab === tab ? 'btn-gold' : 'btn-ghost'); });
+      if (tab === 'leave') {
+        $('#aCtl').innerHTML = '';
+        $('#aBody').innerHTML = S.statMissing ? '<p class="muted">Run stationery-assets.sql first.</p>' : adminLeaveHTML();
+        return;
+      }
       if (tab === 'day') {
         $('#aCtl').innerHTML = `<input class="input" type="date" id="aDay" value="${day}" max="${today()}">`;
         const ppl = activePeople();
@@ -1526,7 +1864,7 @@
         const list = activePeople().map(p => ({ p, s: attSummary(p.id, c.from, c.to) }));
         $('#aBody').innerHTML = `<p class="muted" style="margin:0 0 10px">Pay cycle ${esc(c.label)} · weekly off: Sunday · office ${ATT.OFFICE_START}–${ATT.OFFICE_END} · late mark from ${ATT.LATE_FROM.slice(0, 5)} · पगार स्लिपसाठी हेच आकडे वापरता येतील.</p>
           <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Working days</th><th class="num">Present</th><th class="num">Reg. office</th><th class="num">Outside</th><th class="num">Half day</th><th class="num">Paid leave</th><th class="num">Unpaid leave</th><th class="num">Absent</th><th class="num">Holiday</th><th class="num">Late marks</th><th class="num">No entry</th></tr></thead>
-          <tbody>${list.map(({ p, s }) => `<tr><td><b>${esc(p.full_name || p.email)}</b>${s.missedOut ? `<div class="reason">${s.missedOut} day(s) without check-out</div>` : ''}</td>
+          <tbody>${list.map(({ p, s }) => `<tr><td><b>${esc(p.full_name || p.email)}</b>${s.missedOut ? `<div class="reason">${s.missedOut} day(s) without check-out</div>` : ''}${payHold(p.id, c.from, c.to) ? '<div class="reason">⚠ उशिरा रजा अर्ज प्रलंबित: पगार थांबवा</div>' : ''}</td>
             <td class="num">${s.working}</td><td class="num">${s.present}</td><td class="num">${s.regoff}</td><td class="num">${s.outside}</td><td class="num">${s.half}</td><td class="num">${s.paid}</td><td class="num">${s.unpaid}</td>
             <td class="num">${s.absent}</td><td class="num">${s.holiday}</td><td class="num">${s.late}</td><td class="num">${s.noEntry ? `<b style="color:var(--red)">${s.noEntry}</b>` : 0}</td></tr>`).join('') || emptyRow(12, 'No team members')}</tbody></table></div>`;
         $('#aCycle').addEventListener('input', e => { back = +e.target.value; draw(); });
@@ -1544,6 +1882,8 @@
       if (punchClick(e)) return;
       const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); return; }
       const ed = e.target.closest('[data-edit]'); if (ed) editAttendance(ed.dataset.edit, day);
+      const lo = e.target.closest('[data-lvok]'); if (lo) decideLeave(lo.dataset.lvok, true);
+      const ln = e.target.closest('[data-lvno]'); if (ln) decideLeave(ln.dataset.lvno, false);
       const lg = e.target.closest('[data-log]'); if (lg) modal(`${personName(lg.dataset.log)} · ${fmtDate(day)}`, logHTML(dayLog(lg.dataset.log, day)), mw => { mw.onclick = ev2 => { const ph = ev2.target.closest('[data-attphoto]'); if (ph) openBill(ph.dataset.attphoto); }; });
     };
     draw();
