@@ -47,6 +47,10 @@ logo.png          कंपनीचा लोगो (तुम्ही अप�
 ### पायरी 2A — हजेरी (Attendance) चालू करा
 SQL Editor → New query → `attendance.sql` चा सगळा मजकूर पेस्ट करा → **Run**. (schema.sql नंतर एकदाच.) Late mark ची वेळ आणि सुट्टीचा दिवस `js/config.js` → `ATTENDANCE` मध्ये बदलता येतो.
 
+### पायरी 2B — फोटो Google Drive मध्ये (मोफत जागा जास्त)
+Supabase मोफत प्लॅनमध्ये फाइल्ससाठी फक्त 1 GB आहे. म्हणून बिलं, वस्तूंचे फोटो, payment screenshot आणि हजेरीचे फोटो Google Drive मध्ये ठेवा:
+`drive-photos.gs` मधल्या सूचनेप्रमाणे Drive खात्यात Apps Script Web app deploy करा, आणि मिळालेली URL `js/config.js` → `DRIVE_UPLOAD_URL` मध्ये टाका.
+
 ### पायरी 3 — Login सेटिंग्ज
 1. **Authentication → Sign In / Providers** → *Email* चालू ठेवा. **Allow new users to sign up** बंद (OFF) करा — म्हणजे बाहेरचं कोणी स्वतः अकाउंट बनवू शकणार नाही.
 2. **Authentication → URL Configuration** → *Site URL* मध्ये तुमच्या ॲपची लिंक टाका (पायरी 6 नंतर मिळेल):

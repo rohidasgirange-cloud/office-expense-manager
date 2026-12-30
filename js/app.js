@@ -128,7 +128,39 @@
     try { await loadData(); route(); } catch (e) { fail(e); }
   }
 
+  // ---------- files: Google Drive (via Apps Script) or Supabase storage ----------
+  const isDrive = p => /^gdrive:/.test(p || '');
+  async function drive(body) {
+    const { data: { session } } = await S.sb.auth.getSession();
+    const r = await fetch(C.DRIVE_UPLOAD_URL, { method: 'POST', body: JSON.stringify(Object.assign({ token: session && session.access_token }, body)) });
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    return j;
+  }
+  const toB64 = file => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(file); });
+  // returns { path, error }; path is "gdrive:<id>" for Drive files
+  async function putFile(path, file) {
+    if (C.DRIVE_UPLOAD_URL) {
+      try {
+        const kind = (path.match(/-(checkin|in|leave|reach|out|product|payment)-/) || [, 'bills'])[1];
+        const j = await drive({ action: 'upload', owner: path.split('/')[0], name: path.split('/').pop(), mime: file.type, kind, data: await toB64(file) });
+        return { path: 'gdrive:' + j.id, error: null };
+      } catch (e) { return { path: null, error: e }; }
+    }
+    const up = await S.sb.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    return { path: up.error ? null : path, error: up.error };
+  }
+  const driveCache = {};
   async function signedUrl(path, seconds = 3600) {
+    if (isDrive(path)) {
+      if (!driveCache[path]) {
+        const j = await drive({ action: 'get', id: path.slice(7) });
+        const bin = atob(j.data), arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        driveCache[path] = URL.createObjectURL(new Blob([arr], { type: j.mime }));
+      }
+      return driveCache[path];
+    }
     const { data, error } = await S.sb.storage.from(BUCKET).createSignedUrl(path, seconds);
     if (error) throw error;
     return data.signedUrl;
@@ -700,15 +732,17 @@
           const safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-60);
           bill_path = `${S.me.id}/${Date.now()}-${safe}`;
           bill_name = file.name;
-          const up = await S.sb.storage.from(BUCKET).upload(bill_path, file, { contentType: file.type, upsert: false });
+          const up = await putFile(bill_path, file);
           if (up.error) return fail(up.error);
+          bill_path = up.path;
         }
         let photo_path = null;
         if (photo) {
           photo = await compressImage(photo);
           photo_path = `${S.me.id}/${Date.now()}-product-${photo.name.replace(/[^\w.\-]+/g, '_').slice(-50)}`;
-          const up2 = await S.sb.storage.from(BUCKET).upload(photo_path, photo, { contentType: photo.type, upsert: false });
+          const up2 = await putFile(photo_path, photo);
           if (up2.error) return fail(up2.error);
+          photo_path = up2.path;
         }
         const itemText = list.map(x => `${x.name}${x.qty > 1 ? ' ×' + x.qty : ''} ₹${x.amount}`).join('; ');
         const note = f.elements.description.value.trim();
@@ -883,9 +917,13 @@
     // load thumbnails
     const imgs = $$('img[data-thumb]');
     if (imgs.length) {
-      const paths = imgs.map(i => i.dataset.thumb);
-      const { data, error } = await S.sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
-      if (!error && data) data.forEach((d, k) => { if (d.signedUrl && imgs[k]) { imgs[k].src = d.signedUrl; imgs[k].style.opacity = 1; } });
+      const show = (img, url) => { if (url && img) { img.src = url; img.style.opacity = 1; } };
+      imgs.filter(i => isDrive(i.dataset.thumb)).forEach(i => signedUrl(i.dataset.thumb).then(u => show(i, u)).catch(() => {}));
+      const sbImgs = imgs.filter(i => !isDrive(i.dataset.thumb));
+      if (sbImgs.length) {
+        const { data, error } = await S.sb.storage.from(BUCKET).createSignedUrls(sbImgs.map(i => i.dataset.thumb), 3600);
+        if (!error && data) data.forEach((d, k) => show(sbImgs[k], d.signedUrl));
+      }
     }
   }
 
@@ -984,11 +1022,12 @@
 
     $('#exExp').onclick = e => busy(e.currentTarget, async () => {
       const { exp } = data();
-      const paths = exp.map(x => x.bill_path).filter(Boolean);
+      const paths = exp.map(x => x.bill_path).filter(p => p && !isDrive(p));
       const links = {};
+      exp.forEach(x => { if (isDrive(x.bill_path)) links[x.bill_path] = 'https://drive.google.com/file/d/' + x.bill_path.slice(7) + '/view'; });
       const secs = (C.BILL_LINK_DAYS || 90) * 86400;
       for (let k = 0; k < paths.length; k += 100) {
-        const chunk = paths.slice(k, k + 100);
+        const chunk = paths.slice(k, k + 100); if (!chunk.length) break;
         const { data: d, error } = await S.sb.storage.from(BUCKET).createSignedUrls(chunk, secs);
         if (error) return fail(error);
         d.forEach(x => { if (x.signedUrl) links[x.path] = x.signedUrl; });
@@ -1146,8 +1185,9 @@
           if (proof) {
             proof = await compressImage(proof);
             pay_proof_path = `${exp.submitted_by}/${Date.now()}-payment-${proof.name.replace(/[^\w.\-]+/g, '_').slice(-50)}`;
-            const up = await S.sb.storage.from(BUCKET).upload(pay_proof_path, proof, { contentType: proof.type, upsert: false });
+            const up = await putFile(pay_proof_path, proof);
             if (up.error) return fail(up.error);
+            pay_proof_path = up.path;
           }
           const { error } = await S.sb.from('expenses').update({
             pay_status: 'paid', pay_method: m, paid_on: el.pdate.value, paid_by: S.me.id,
@@ -1345,9 +1385,9 @@
         const away = needPlace && (mode() !== 'office' || kind === 'leave');
         if (away && (!el.purpose.value.trim() || !el.assigned.value.trim())) return toast('Fill purpose and who gave the work / कशासाठी आणि कोणी सांगितलं ते लिहा', 'err');
         busy(sub, async () => {
-          const path = `${S.me.id}/${today()}-${kind}-${Date.now()}.jpg`;
-          const up = await S.sb.storage.from(BUCKET).upload(path, ready.file, { contentType: 'image/jpeg', upsert: false });
+          const up = await putFile(`${S.me.id}/${today()}-${kind}-${Date.now()}.jpg`, ready.file);
           if (up.error) return fail(up.error);
+          const path = up.path;
           const base = { p_lat: ready.pos.lat, p_lng: ready.pos.lng, p_photo: path, p_photo_at: ready.at.toISOString() };
           const extra = { p_mode: mode(), p_place: pname() || null, p_purpose: away ? el.purpose.value.trim() : null, p_assigned: away ? el.assigned.value.trim() : null };
           const call = kind === 'in' ? S.sb.rpc('att_check_in', Object.assign(base, extra))

@@ -70,7 +70,9 @@ create or replace function public.att_check_photo(p_lat double precision, p_lng 
 returns void language plpgsql as $$
 begin
   if p_lat is null or p_lng is null then raise exception 'Location is required'; end if;
-  if coalesce(p_photo,'') = '' or split_part(p_photo, '/', 1) <> auth.uid()::text then raise exception 'Live photo is required'; end if;
+  if coalesce(p_photo,'') = '' or (p_photo not like 'gdrive:%' and split_part(p_photo, '/', 1) <> auth.uid()::text) then
+    raise exception 'Live photo is required';
+  end if;
 end $$;
 
 drop function if exists public.att_check_in(double precision, double precision);

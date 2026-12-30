@@ -35,6 +35,10 @@ window.APP_CONFIG = {
     "Other"
   ],
 
+  // Photos & bills on Google Drive: paste the Apps Script Web app URL here
+  // (see drive-photos.gs). Empty = keep using Supabase storage.
+  DRIVE_UPLOAD_URL: "",
+
   // Attendance / हजेरी
   ATTENDANCE: {
     OFFICE_START: "10:00",    // office timing 10 AM to 7 PM
