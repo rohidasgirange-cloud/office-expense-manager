@@ -1872,3 +1872,10 @@ create policy edocs_select_photo on storage.objects for select to authenticated
 
 -- re-check everyone already saved (they will be asked for the 3 new things)
 update public.employee_profiles set updated_at = now();
+-- =====================================================================
+--  Second Opnion – "No attendance" per person (after profile-photo.sql)
+--  For the owner and the HR head: never absent or late, left out of the
+--  attendance counts and report, no attendance pay cut, no check-in needed.
+--  Only Admin can set it (profiles_update is admin-only). Safe to run again.
+-- =====================================================================
+alter table public.profiles add column if not exists no_attendance boolean not null default false;

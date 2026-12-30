@@ -980,7 +980,7 @@
   // ---------- home dashboard: greeting, four sections, what needs attention ----------
   // today's attendance for the whole team: Admin reads it from attendance, everyone else from team_today()
   function teamAttCardHTML() {
-    const admin = isAdmin(), d = today(), ppl = activePeople();
+    const admin = isAdmin(), d = today(), ppl = attPeople();
     const rows = ppl.map(p => ({ p, r: admin ? attRow(p.id, d) : (S.teamToday || []).find(x => x.user_id === p.id) }));
     const inn = rows.filter(x => x.r && x.r.check_in), late = inn.filter(x => isLate(x.r)), off = rows.filter(x => x.r && !x.r.check_in && x.r.status !== 'present');
     const out = inn.filter(x => x.r.work_mode && x.r.work_mode !== 'office');
@@ -1019,7 +1019,7 @@
       <div class="dh-date">${esc(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }))} · Office 10:00–7:00</div></div><a class="dh-me" href="#profile" title="My details">${avatarHTML(S.me.id, 'lg')}</a></div>`;
     const pill = (n, label, href, tone) => `<a class="pill pill-${tone}" href="${href}"><b>${n}</b><span>${esc(label)}</span></a>`;
     if (admin) {
-      const ppl = activePeople();
+      const ppl = attPeople();
       const rows = ppl.map(p => ({ p, r: attRow(p.id, d) }));
       const inn = rows.filter(x => x.r && x.r.check_in), late = inn.filter(x => isLate(x.r)), off = rows.filter(x => x.r && !x.r.check_in && x.r.status !== 'present'), none = rows.filter(x => !x.r);
       const out = inn.filter(x => x.r.work_mode && x.r.work_mode !== 'office');
@@ -1819,7 +1819,7 @@
         Then click Refresh here and set the name. Members are never deleted — untick <b>Active</b> to stop someone's login.
       </div>
       <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Buys stationery</th><th class="num">Expenses</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Access</th><th class="num">Expenses</th><th></th></tr></thead>
         <tbody>${S.profileList.map(p => {
           const self = p.id === S.me.id;
           const cnt = S.expenses.filter(e => e.submitted_by === p.id).length;
@@ -1828,7 +1828,8 @@
             <td>${esc(p.email)}</td>
             <td><select class="input" name="role" ${self ? 'disabled' : ''}><option value="member" ${p.role === 'member' ? 'selected' : ''}>Member</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
             <td><label class="check"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${self ? 'disabled' : ''}> Active</label></td>
-            <td><label class="check"><input type="checkbox" name="can_buy_stationery" ${p.can_buy_stationery ? 'checked' : ''}> ✏️ Buyer</label></td>
+            <td><label class="check"><input type="checkbox" name="can_buy_stationery" ${p.can_buy_stationery ? 'checked' : ''}> ✏️ Buyer</label>
+              <label class="check" title="Owner, HR head: never marked absent or late, no pay cut, no check-in"><input type="checkbox" name="no_attendance" ${p.no_attendance ? 'checked' : ''}> 🚫 No attendance</label></td>
             <td class="num">${cnt}</td>
             <td><button class="btn btn-gold btn-sm" data-save>Save</button></td></tr>`;
         }).join('') || emptyRow(7, 'No users yet')}</tbody>
@@ -1836,7 +1837,7 @@
     $('#view').onclick = e => {
       const b = e.target.closest('[data-save]'); if (!b) return;
       const tr = b.closest('tr'), id = tr.dataset.id;
-      const patch = { full_name: tr.querySelector('[name=full_name]').value.trim(), can_buy_stationery: tr.querySelector('[name=can_buy_stationery]').checked };
+      const patch = { full_name: tr.querySelector('[name=full_name]').value.trim(), can_buy_stationery: tr.querySelector('[name=can_buy_stationery]').checked, no_attendance: tr.querySelector('[name=no_attendance]').checked };
       if (id !== S.me.id) { patch.role = tr.querySelector('[name=role]').value; patch.active = tr.querySelector('[name=active]').checked; }
       busy(b, async () => {
         const { error } = await S.sb.from('profiles').update(patch).eq('id', id);
@@ -2389,6 +2390,9 @@
   const mapLink = (lat, lng) => (lat != null && lng != null) ? `<a href="https://maps.google.com/?q=${Number(lat)},${Number(lng)}" target="_blank" rel="noopener">📍</a>` : '';
   const attRow = (uid, d) => S.attendance.find(a => a.user_id === uid && a.att_date === d);
   const activePeople = () => S.profileList.filter(p => p.active);
+  // people with "No attendance" (e.g. the owner, the HR head) are left out of attendance, late marks and pay cuts
+  const noAtt = uid => !!(S.profiles[uid] && S.profiles[uid].no_attendance);
+  const attPeople = () => activePeople().filter(p => !p.no_attendance);
 
   function cycleRange(back = 0) {
     const t = new Date(today() + 'T00:00:00');
@@ -2407,6 +2411,8 @@
     return out;
   }
   function attSummary(uid, from, to) {
+    if (noAtt(uid)) { const w = workingDays(from, to, uid).length;
+      return { rows: [], working: w, present: w, half: 0, paid: 0, unpaid: 0, lvRep: 0, absent: 0, holiday: 0, outside: 0, regoff: 0, noEntry: 0, missedOut: 0, late: 0, noAtt: true }; }
     const rows = S.attendance.filter(a => a.user_id === uid && a.att_date >= from && a.att_date <= to);
     const c = s => rows.filter(r => r.status === s).length;
     const wd = workingDays(from, to, uid);
@@ -2549,6 +2555,7 @@
       <div>${mapLink(x.lat, x.lng)} ${x.photo ? `<button class="btn btn-ghost btn-sm" data-attphoto="${esc(x.photo)}">📷</button>` : ''}</div></li>`).join('')}</ul>` : '<p class="muted">No entries</p>';
 
   function myTodayCard() {
+    if (noAtt(S.me.id)) return '<div class="card att-today"><div><b>हजेरी लागू नाही</b><div class="sub muted">तुमच्यासाठी हजेरी, उशीर आणि पगार कट लागू नाहीत. बाकी ॲप नेहमीप्रमाणे वापरा.</div></div></div>';
     const r = attRow(S.me.id, today());
     const leaveLike = r && !r.check_in && r.status !== 'present';
     let state, btn = '';
@@ -2572,7 +2579,7 @@
   function attStripHTML() {
     if (S.attMissing) return '';
     if (!isAdmin()) return myTodayCard();
-    const ppl = activePeople(), d = today();
+    const ppl = attPeople(), d = today();
     const inNow = ppl.filter(p => { const r = attRow(p.id, d); return r && r.check_in; }).length;
     const leave = ppl.filter(p => { const r = attRow(p.id, d); return r && !r.check_in && r.status !== 'present'; }).length;
     const pl = S.leaves.filter(l => l.status === 'pending').length;
@@ -2677,7 +2684,7 @@
       }
       if (tab === 'day') {
         $('#aCtl').innerHTML = `<input class="input" type="date" id="aDay" value="${day}" max="${today()}">`;
-        const ppl = activePeople();
+        const ppl = attPeople();
         const rows = ppl.map(p => ({ p, r: attRow(p.id, day) }));
         const cnt = f => rows.filter(f).length;
         $('#aBody').innerHTML = `<div class="kpis">
@@ -2699,7 +2706,7 @@
         $('#aCtl').innerHTML = `<select class="input" id="aCycle">${cycleOptions()}</select><button class="btn btn-ghost btn-sm" id="aCsv">⬇ Excel/CSV</button><button class="btn btn-ghost btn-sm" id="aCsvDays">⬇ Day-wise CSV</button>`;
         $('#aCycle').value = String(back);
         const c = cycleRange(back);
-        const list = activePeople().map(p => ({ p, s: attSummary(p.id, c.from, c.to) }));
+        const list = attPeople().map(p => ({ p, s: attSummary(p.id, c.from, c.to) }));
         $('#aBody').innerHTML = `<p class="muted" style="margin:0 0 10px">Pay cycle ${esc(c.label)} · weekly off: Sunday · office ${ATT.OFFICE_START}–${ATT.OFFICE_END} · late mark from ${ATT.LATE_FROM.slice(0, 5)} · पगार स्लिपसाठी हेच आकडे वापरता येतील.</p>
           <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Working days</th><th class="num">Present</th><th class="num">Reg. office</th><th class="num">Outside</th><th class="num">Half day</th><th class="num">Paid leave</th><th class="num">Unpaid leave</th><th class="num">Leave pending</th><th class="num">Absent</th><th class="num">Holiday</th><th class="num">Late marks</th><th class="num">No entry</th></tr></thead>
           <tbody>${list.map(({ p, s }) => `<tr><td><b>${esc(realName(p) || p.email)}</b>${s.missedOut ? `<div class="reason">${s.missedOut} day(s) without check-out</div>` : ''}${payHold(p.id, c.from, c.to) ? '<div class="reason">⚠ रजा प्रक्रिया अपूर्ण (उशिरा अर्ज / फायनल मंजुरी बाकी): पगार थांबवा</div>' : ''}</td>
