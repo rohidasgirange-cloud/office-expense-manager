@@ -928,6 +928,10 @@
     fixLogos();
     $('#menuBtn').onclick = () => $('#app').classList.add('drawer-open');
     $('#tabMenu').onclick = () => $('#app').classList.add('drawer-open');
+    $('#tabbar .tab-in').addEventListener('click', () => setTimeout(() => {
+      const r0 = attRow(S.me.id, today()), want = r0 && r0.check_in ? (r0.check_out ? null : 'out') : 'in';
+      const b = want && $(`#view [data-punch="${want}"]`); if (b) b.click();
+    }, 350));
     $('#overlay').onclick = closeDrawer;
     $('#logoutBtn').onclick = () => S.sb.auth.signOut();
     $('#pwBtn').onclick = () => changePassword(false);
@@ -967,6 +971,8 @@
     const key = routes[h] ? h : 'dashboard';
     $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
     $$('.tabbar a').forEach(a => a.classList.toggle('active', a.dataset.t === key));
+    // centre button: Check In before check-in, Check Out after
+    const tin = $('.tabbar .tab-in'); if (tin) { const r0 = attRow(S.me.id, today()); tin.lastChild.textContent = r0 && r0.check_in ? 'Check Out' : 'Check In'; }
     closeDrawer();
     $('#view').onclick = null;
     window.scrollTo(0, 0);
