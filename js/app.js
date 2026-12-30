@@ -643,8 +643,7 @@
     ['pan_no', 'PAN number', 'text', true], ['aadhaar_no', 'Aadhaar number / आधार नंबर', 'text', true],
     ['emergency_name', 'Emergency contact name / इमर्जन्सी संपर्क नाव', 'text', true], ['emergency_relation', 'Relation / नातं', 'text', true],
     ['emergency_mobile', 'Emergency contact number / इमर्जन्सी नंबर', 'tel', true],
-    ['joining_date', 'Joining date / जॉइनिंग तारीख', 'date', true], ['work_location', 'Working location / कामाचं ऑफिस', 'office', true],
-    ['address', 'Address / पत्ता', 'textarea', true]];
+    ['joining_date', 'Joining date / जॉइनिंग तारीख', 'date', true], ['address', 'Address / पत्ता', 'textarea', true]];
   async function openDoc(path) {
     const w = window.open('', '_blank');
     try { const { data, error } = await S.sb.storage.from(DOC_BUCKET).createSignedUrl(path, 300); if (error) throw error;
@@ -688,6 +687,7 @@
         <div><label>Passport size photo / पासपोर्ट फोटो <span class="badge b-pending">Compulsory</span></label>
         <input class="input" type="file" name="photo" accept="image/*"><div class="sub muted">फक्त चेहरा: समोर बघून, साध्या बॅकग्राउंडवर. फोटो चौकोनी कापला जाईल. हा फोटो टीमला दिसेल.</div></div></div>
       ${EP_FIELDS.map(([k, l, t, req]) => `<div class="field${t === 'textarea' ? ' full' : ''}"><label>${esc(l)}${req ? ' <span class="badge b-pending">Compulsory</span>' : ''}</label>${t === 'textarea' ? `<textarea class="input" name="${k}" rows="3" placeholder="घर क्रमांक, रस्ता, एरिया, शहर, पिन कोड">${val(k)}</textarea>` : t === 'office' ? `<select class="input" name="${k}"><option value="">Select…</option>${(C.OFFICES || []).map(o => `<option ${e[k] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` : t === 'blood' ? `<select class="input" name="${k}"><option value="">Select…</option>${['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map(b => `<option ${e[k] === b ? 'selected' : ''}>${b}</option>`).join('')}</select>` : `<input class="input" type="${t}" name="${k}" value="${k === 'full_name' && !e[k] ? esc(realName(S.profiles[uid]) || '') : k === 'email' && !e[k] ? esc((S.profiles[uid] || {}).email || '') : val(k)}" ${k === 'full_name' ? 'placeholder="First and last name / नाव आणि आडनाव"' : ''}${t === 'tel' ? 'inputmode="numeric" maxlength="10" placeholder="10 digits"' : ''} ${k === 'pan_no' ? 'placeholder="ABCDE1234F" style="text-transform:uppercase"' : ''}${k === 'aadhaar_no' ? 'placeholder="12 digits" inputmode="numeric"' : ''}>`}</div>`).join('')}
+      ${(C.OFFICES || []).length ? `<div class="field"><label>Working location / कामाचं ठिकाण</label><select class="input" name="work_location">${(C.OFFICES || []).map(o => `<option ${(S.profiles[uid] || {}).work_location === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>` : ''}
       <div class="field"><label>PAN card copy / PAN कार्ड <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="pan_doc" accept="image/*,application/pdf">${e.pan_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="pan_doc_path">📄 Uploaded, view</button>' : ''}</div>
       <div class="field"><label>Aadhaar front / आधार पुढची बाजू <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="aadhaar_doc" accept="image/*,application/pdf">${e.aadhaar_doc_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="aadhaar_doc_path">📄 Uploaded, view</button>' : ''}</div>
       <div class="field"><label>Aadhaar back / आधार मागची बाजू <span class="badge b-pending">Compulsory</span></label><input class="input" type="file" name="aadhaar_back" accept="image/*,application/pdf">${e.aadhaar_back_path ? '<button class="btn btn-ghost btn-sm" type="button" data-doc="aadhaar_back_path">📄 Uploaded, view</button>' : '<div class="sub muted">दोन्ही बाजू एकाच PDF मध्ये असतील तर पुढच्या बाजूत टाका.</div>'}</div>
@@ -708,7 +708,6 @@
       EP_FIELDS.forEach(([k]) => { row[k] = el[k].value.trim() || null; });
       if (row.pan_no) row.pan_no = row.pan_no.toUpperCase();
       if (row.full_name && !/\S\s+\S/.test(row.full_name)) return toast('पूर्ण नाव टाका: नाव आणि आडनाव', 'err');
-      if (!row.work_location) return toast('कामाचं ऑफिस निवडा (Working location)', 'err');
       if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) return toast('Email ID बरोबर टाका', 'err');
       for (const k of ['mobile', 'alt_mobile', 'emergency_mobile']) if (row[k] && !/^\d{10}$/.test(row[k].replace(/\D/g, ''))) return toast('मोबाईल नंबर 10 अंकी टाका', 'err');
       if (!photoBlob && f.elements.photo.files[0]) { try { photoBlob = await squarePhoto(f.elements.photo.files[0]); } catch (e) { return toast('फोटो वाचता आला नाही. दुसरा फोटो (JPG/PNG) निवडा.', 'err'); } }
@@ -732,8 +731,12 @@
       }
       const ex = epOf(uid);
       const save = r => ex ? S.sb.from('employee_profiles').update(r).eq('user_id', uid) : S.sb.from('employee_profiles').insert(r);
-      let { error } = await save(row);
-      if (error && /work_location/.test(error.message || '')) { const r2 = Object.assign({}, row); delete r2.work_location; ({ error } = await save(r2)); }  // until work-location.sql is run
+      const { error } = await save(row);
+      if (!error && el.work_location && el.work_location.value !== ((S.profiles[uid] || {}).work_location || '')) {
+        const wl = el.work_location.value;
+        const r = uid === S.me.id ? await S.sb.rpc('set_my_work_location', { p_location: wl }) : await S.sb.from('profiles').update({ work_location: wl }).eq('id', uid);
+        if (r.error) toast('कामाचं ठिकाण सेव्ह झालं नाही: ' + r.error.message, 'err');
+      }
       if (error) return fail(error);
       await loadData();
       toast(epDone(uid) ? 'माहिती पूर्ण ✔ आता सगळं वापरता येईल' : 'सेव्ह झालं. Compulsory माहिती अजून बाकी आहे.', epDone(uid) ? 'ok' : 'err');
@@ -779,7 +782,7 @@
         <dl class="detail-grid">
           ${row('जन्मतारीख / DOB', e.dob ? fmtDate(e.dob) : '')}${row('मोबाईल', e.mobile)}${row('दुसरा मोबाईल', e.alt_mobile)}${row('ईमेल', e.email)}
           ${row('ब्लड ग्रुप', e.blood_group)}${row('PAN', e.pan_no)}${row('आधार', e.aadhaar_no ? String(e.aadhaar_no).replace(/(\d{4})(?=\d)/g, '$1 ') : '')}
-          ${row('जॉइनिंग तारीख', e.joining_date ? fmtDate(e.joining_date) : '')}${row('कामाचं ऑफिस', e.work_location)}${row('पत्ता', e.address)}
+          ${row('जॉइनिंग तारीख', e.joining_date ? fmtDate(e.joining_date) : '')}${row('कामाचं ऑफिस', p.work_location)}${row('पत्ता', e.address)}
           ${row('इमर्जन्सी संपर्क', e.emergency_name ? `${e.emergency_name} (${e.emergency_relation || ''}) · ${e.emergency_mobile || ''}` : '')}
         </dl>
         <div class="ep-docs"><b>कागदपत्रं:</b> ${doc('pan_doc_path', 'PAN')} ${doc('aadhaar_doc_path', 'आधार पुढची बाजू')} ${doc('aadhaar_back_path', 'आधार मागची बाजू')} ${doc('photo_path', 'फोटो')}</div>
@@ -797,7 +800,7 @@
       <div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'हजेरी, रजा, खर्च बंद', 'red')}</div>
       <div class="card"><div class="card-head"><h3>Employees / कर्मचारी</h3>${pend.length ? `<button class="btn btn-gold btn-sm" id="epRemindAll">🔔 Remind all pending (${pend.length})</button>` : ''}</div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile / Email</th><th>PAN</th><th>Aadhaar</th><th>Blood</th><th>Emergency contact</th><th>Status</th><th></th></tr></thead><tbody>
-      ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr class="ep-row" data-epview="${p.id}"><td><div class="name-cell">${avatarHTML(p.id, 'sm')}<div><b class="ep-link">${esc(e.full_name || realName(p) || p.email)}</b>${p.role === 'admin' ? ' <span class="badge b-type">Admin</span>' : ''}${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}${e.joining_date ? `<div class="sub">Joined ${esc(fmtDate(e.joining_date))}</div>` : ''}${e.work_location ? `<div class="sub">🏢 ${esc(e.work_location)}</div>` : ''}${e.address ? `<div class="sub" style="max-width:220px">${esc(e.address)}</div>` : ''}</div></div></td>
+      ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr class="ep-row" data-epview="${p.id}"><td><div class="name-cell">${avatarHTML(p.id, 'sm')}<div><b class="ep-link">${esc(e.full_name || realName(p) || p.email)}</b>${p.role === 'admin' ? ' <span class="badge b-type">Admin</span>' : ''}${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}${e.joining_date ? `<div class="sub">Joined ${esc(fmtDate(e.joining_date))}</div>` : ''}${p.work_location ? `<div class="sub">🏢 ${esc(p.work_location)}</div>` : ''}${e.address ? `<div class="sub" style="max-width:220px">${esc(e.address)}</div>` : ''}</div></div></td>
         <td>${esc(e.mobile || '—')}${e.alt_mobile ? `<div class="sub">${esc(e.alt_mobile)}</div>` : ''}${e.email ? `<div class="sub">${esc(e.email)}</div>` : ''}</td>
         <td>${esc(e.pan_no || '—')} ${e.pan_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.pan_doc_path)}">📄</button>` : ''}</td>
         <td>${esc(e.aadhaar_no ? String(e.aadhaar_no).replace(/(\d{4})(?=\d)/g, '$1 ') : '—')} ${e.aadhaar_doc_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_doc_path)}" title="Front">📄</button>` : ''}${e.aadhaar_back_path ? `<button class="btn btn-ghost btn-sm" data-epdoc="${esc(e.aadhaar_back_path)}" title="Back">📄</button>` : ''}</td>
@@ -1879,7 +1882,8 @@
             <td><select class="input" name="role" ${self ? 'disabled' : ''}><option value="member" ${p.role === 'member' ? 'selected' : ''}>Member</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
             <td><label class="check"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${self ? 'disabled' : ''}> Active</label></td>
             <td><label class="check"><input type="checkbox" name="can_buy_stationery" ${p.can_buy_stationery ? 'checked' : ''}> ✏️ Buyer</label>
-              <label class="check" title="Owner, HR head: never marked absent or late, no pay cut, no check-in"><input type="checkbox" name="no_attendance" ${p.no_attendance ? 'checked' : ''}> 🚫 No attendance</label></td>
+              <label class="check" title="Owner, HR head: never marked absent or late, no pay cut, no check-in"><input type="checkbox" name="no_attendance" ${p.no_attendance ? 'checked' : ''}> 🚫 No attendance</label>
+              <select class="input" name="work_location" title="Working office / कामाचं ऑफिस" style="margin-top:6px">${(C.OFFICES || []).map(o => `<option ${p.work_location === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></td>
             <td class="num">${cnt}</td>
             <td><button class="btn btn-gold btn-sm" data-save>Save</button></td></tr>`;
         }).join('') || emptyRow(7, 'No users yet')}</tbody>
@@ -1887,7 +1891,7 @@
     $('#view').onclick = e => {
       const b = e.target.closest('[data-save]'); if (!b) return;
       const tr = b.closest('tr'), id = tr.dataset.id;
-      const patch = { full_name: tr.querySelector('[name=full_name]').value.trim(), can_buy_stationery: tr.querySelector('[name=can_buy_stationery]').checked, no_attendance: tr.querySelector('[name=no_attendance]').checked };
+      const patch = { full_name: tr.querySelector('[name=full_name]').value.trim(), can_buy_stationery: tr.querySelector('[name=can_buy_stationery]').checked, no_attendance: tr.querySelector('[name=no_attendance]').checked, work_location: tr.querySelector('[name=work_location]').value || null };
       if (id !== S.me.id) { patch.role = tr.querySelector('[name=role]').value; patch.active = tr.querySelector('[name=active]').checked; }
       busy(b, async () => {
         const { error } = await S.sb.from('profiles').update(patch).eq('id', id);
@@ -2524,7 +2528,7 @@
       <form class="form" id="ciForm">
         ${needPlace ? `<div class="field full"><label>${kind === 'leave' ? 'Going to / कुठे जाताय' : 'Where are you working from? / कुठून काम'}</label>
           <div class="seg seg-col">${Object.entries(PLACES).map(([k, v], i) => `<label><input type="radio" name="place" value="${k}" ${i === (kind === 'leave' ? 1 : 0) ? 'checked' : ''}> ${esc(v)}</label>`).join('')}</div></div>
-        ${ofcs ? `<div class="field full" data-show="office"><label>Which office? / कोणतं ऑफिस</label><select class="input" name="ofc"><option value="">Select…</option>${(C.OFFICES || []).map(o => `<option ${(epOf(S.me.id) || {}).work_location === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>` : ''}
+        ${ofcs ? `<div class="field full" data-show="office"><label>Which office? / कोणतं ऑफिस</label><select class="input" name="ofc"><option value="">Select…</option>${(C.OFFICES || []).map(o => `<option ${(S.profiles[S.me.id] || S.me).work_location === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>` : ''}
         <div class="field full" data-show="reg_office"><label>Which registration office? / कुठलं ऑफिस</label><select class="input" name="sro"><option value="">Select…</option>${sros}</select></div>
         <div class="field full" data-show="outside"><label>Place / site name / ठिकाण</label><input class="input" name="site" placeholder="e.g. Le Skylark site, bank, client's home"></div>
         <div class="field" data-show="away"><label>Purpose / कामं <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="purpose" rows="2" placeholder="A-101 Kulkarni agreement&#10;B-202 Patil index copy"></textarea></div>
