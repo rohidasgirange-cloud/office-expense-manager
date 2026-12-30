@@ -1,9 +1,11 @@
 /**********************************************************************
  * Second Opnion – Office Expense & Attendance : DAILY SHEET BACKUP
  * --------------------------------------------------------------------
- * Every evening (9:00 PM India time) this copies all expense, payment,
- * attendance and movement records from the app into a Google Sheet in
- * THIS Google account's Drive, and keeps a dated copy for each day.
+ * Twice a day (2:00 PM and 9:00 PM India time) this copies all the app's
+ * records (expenses, income, attendance, leave, stationery, assets, salary,
+ * notices...) into a Google Sheet in THIS Google account's Drive, and keeps
+ * a dated copy of each run.
+ * Employees' private details (PAN, Aadhaar, address, documents) are NOT copied.
  *
  * Put the same script in BOTH accounts, so the backup is saved in two
  * places at once:  rohidasgirange13@gmail.com  and  secondopnion@gmail.com
@@ -19,18 +21,20 @@
  *     This key can read everything. Keep it ONLY here. Never put it in the
  *     app, in GitHub or in WhatsApp.
  *  4) At the top choose the function  setupBackup  → Run → Allow permissions
- *     (this makes the daily 9 PM timer and runs the first backup now)
+ *     (this makes the 2 PM and 9 PM timers and runs the first backup now)
+ *     Already set up earlier? Paste this new version, Save, and run setupBackup once again.
  * To take a backup any time: choose  nightlyBackup  → Run.
  **********************************************************************/
 
 const BK_SUPABASE_URL = 'https://pxeyrsaymmvsxyxphydx.supabase.co';
 const BK_SHEET_NAME = 'SO Expense & Attendance Backup';
 const BK_FOLDER = 'SO Expense & Attendance Backup - daily copies';
-const BK_HOUR = 21, BK_MINUTE = 0;    // 9:00 PM every evening
+const BK_TIMES = [[14, 0], [21, 0]];   // 2:00 PM and 9:00 PM every day (India time)
 
 const BK_TABLES = [
   { tab: 'Team', table: 'profiles', order: 'full_name.asc' },
   { tab: 'Expenses', table: 'expenses', order: 'expense_date.asc,id.asc' },
+  { tab: 'Income', table: 'incomes', order: 'entry_date.asc,id.asc' },
   { tab: 'Attendance', table: 'attendance', order: 'att_date.asc,id.asc' },
   { tab: 'Movements', table: 'attendance_moves', order: 'at.asc,id.asc' },
   { tab: 'Site work', table: 'visit_items', order: 'att_date.asc,id.asc' },
@@ -38,14 +42,16 @@ const BK_TABLES = [
   { tab: 'Stationery', table: 'stationery_requests', order: 'id.asc' },
   { tab: 'Company Assets', table: 'company_assets', order: 'id.asc' },
   { tab: 'Salary', table: 'salary_slips', order: 'cycle_from.asc,id.asc' },
-  { tab: 'Monthly Salary', table: 'employee_salary', order: 'user_id.asc' }
+  { tab: 'Monthly Salary', table: 'employee_salary', order: 'user_id.asc' },
+  { tab: 'Notices', table: 'notices', order: 'id.asc' },
+  { tab: 'Notice reads', table: 'notice_reads', order: 'notice_id.asc' }
 ];
 
 function setupBackup() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'nightlyBackup')
     .forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('nightlyBackup').timeBased().everyDays(1)
-    .atHour(BK_HOUR).nearMinute(BK_MINUTE).inTimezone('Asia/Kolkata').create();
+  BK_TIMES.forEach(([h, m]) => ScriptApp.newTrigger('nightlyBackup').timeBased().everyDays(1)
+    .atHour(h).nearMinute(m).inTimezone('Asia/Kolkata').create());
   nightlyBackup();
 }
 
@@ -68,8 +74,9 @@ function nightlyBackup() {
     ['Photos', 'Photo columns hold Google Drive file IDs (gdrive:...) from the rohidasgirange13 Drive']
   ]);
   SpreadsheetApp.flush();
-  // dated copy for today
-  const day = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd');
+  // dated copy for this run (one for the afternoon, one for the night)
+  const now = new Date(), hr = Number(Utilities.formatDate(now, 'Asia/Kolkata', 'H'));
+  const day = Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd') + (hr < 17 ? ' 2PM' : ' 9PM');
   const folder = bkFolder_();
   const old = folder.getFilesByName(BK_SHEET_NAME + ' ' + day);
   while (old.hasNext()) old.next().setTrashed(true);   // re-run same day: keep only the latest copy
