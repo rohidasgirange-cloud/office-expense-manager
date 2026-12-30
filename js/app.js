@@ -758,7 +758,8 @@
     setTitle('Team details / कर्मचारी माहिती', 'कोणी माहिती पूर्ण केली ते पाहा · आठवण पाठवा');
     const ppl = activePeople().filter(p => p.role !== 'admin');
     const pend = ppl.filter(p => !epDone(p.id));
-    $('#view').innerHTML = `<div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'हजेरी, रजा, खर्च बंद', 'red')}</div>
+    $('#view').innerHTML = `<div class="card my-ep"><div><b>माझी स्वतःची माहिती</b><div class="sub muted">${epDone(S.me.id) ? '✔ तुमची माहिती पूर्ण आहे' : 'तुमची माहिती, फोटो, PAN आणि आधार अजून भरायचे आहेत'}</div></div><button class="btn btn-gold" id="myEpBtn">✍️ माझी माहिती भरा</button></div>
+      <div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'हजेरी, रजा, खर्च बंद', 'red')}</div>
       <div class="card"><div class="card-head"><h3>Employees / कर्मचारी</h3>${pend.length ? `<button class="btn btn-gold btn-sm" id="epRemindAll">🔔 Remind all pending (${pend.length})</button>` : ''}</div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile / Email</th><th>PAN</th><th>Aadhaar</th><th>Blood</th><th>Emergency contact</th><th>Status</th><th></th></tr></thead><tbody>
       ${ppl.map(p => { const e = epOf(p.id) || {}; return `<tr><td><div class="name-cell">${avatarHTML(p.id, 'sm')}<div><b>${esc(e.full_name || realName(p) || p.email)}</b>${e.dob ? `<div class="sub">DOB ${esc(fmtDate(e.dob))}</div>` : ''}${e.joining_date ? `<div class="sub">Joined ${esc(fmtDate(e.joining_date))}</div>` : ''}${e.address ? `<div class="sub" style="max-width:220px">${esc(e.address)}</div>` : ''}</div></div></td>
@@ -775,6 +776,7 @@
       toast(`${data || ids.length} जणांना आठवण पाठवली 🔔`, 'ok');
     });
     const ra = $('#epRemindAll'); if (ra) ra.onclick = () => remind(pend.map(p => p.id), ra);
+    $('#myEpBtn').onclick = () => modal('माझी माहिती', profileFormHTML(S.me.id), (w, close) => bindProfileForm(S.me.id, () => { close(); route(); }));
     $('#view').onclick = e => {
       const r = e.target.closest('[data-epremind]'); if (r) return remind([r.dataset.epremind], r);
       const d = e.target.closest('[data-epdoc]'); if (d) return openDoc(d.dataset.epdoc);

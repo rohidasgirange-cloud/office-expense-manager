@@ -584,3 +584,13 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 .ep-ph { width: 96px; height: 96px; flex: none; border-radius: 12px; overflow: hidden; background: #f1efff; display: grid; place-items: center; font-size: 42px; border: 2px dashed #c4b5fd; }
 .ep-ph img { width: 100%; height: 100%; object-fit: cover; }
 @media (max-width: 860px) { .avatar.lg { width: 42px; height: 42px; } }
+.my-ep { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+/* mobile drawer: whole menu visible, safe areas top and bottom, scrolls inside */
+@media (max-width: 860px) {
+  .sidebar { top: 0; bottom: 0; height: auto; max-height: 100dvh; box-sizing: border-box; width: min(290px, 86vw);
+    padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); overflow: hidden; }
+  .side-brand { flex: none; padding: 14px 16px; }
+  .nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 8px 10px; }
+  .nav a { padding: 9px 12px; }
+  .userbox { flex: none; padding: 10px 14px 12px; }
+}
