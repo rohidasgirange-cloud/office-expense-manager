@@ -1064,7 +1064,7 @@
     return `<div class="dash-att2"><div class="card da-card"><div class="da-top">
         <div class="ring sm" style="--p:${pct}"><div><b>${inn.length}</b><span>/ ${ppl.length}</span></div></div>
         <div class="da-head"><h3>Today's attendance</h3><span class="muted">आजची हजेरी · ${pct}% हजर · नावं पाहायला आकड्यावर दाबा</span></div>
-        ${admin ? '<a class="da-open" href="#attendance">Open →</a>' : ''}</div>
+        <a class="da-enter" href="#attendance" title="Open attendance" aria-label="Open attendance"><span>⏎</span><small>Enter</small></a></div>
       <div class="da-stats">${grp.map(([c, mr, en, list]) => `<button type="button" class="da-st ${c}${list.length ? '' : ' zero'}" data-attgrp="${c}"><b>${list.length}</b><span>${mr}</span><small>${en}</small></button>`).join('')}</div></div>
       ${grp.map(([c, mr, en, list]) => `<div class="da-list" data-attlist="${c}" hidden><div class="da-lh">${mr} / ${en}</div>${chips(list, c)}</div>`).join('')}</div>`;
   }
