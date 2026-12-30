@@ -52,7 +52,7 @@ Supabase मोफत प्लॅनमध्ये फाइल्ससाठ
 `drive-photos.gs` मधल्या सूचनेप्रमाणे Drive खात्यात Apps Script Web app deploy करा, आणि मिळालेली URL `js/config.js` → `DRIVE_UPLOAD_URL` मध्ये टाका.
 
 ### पायरी 2C — रोज संध्याकाळी Google Sheet backup (2 ठिकाणी)
-`daily-sheet-backup.gs` हा script rohidasgirange13@gmail.com आणि proplegalservices@gmail.com या दोन्ही खात्यांत टाका. रोज रात्री 9 वाजता सगळे खर्च, payment, हजेरी आणि ये-जा यांची नोंद त्या खात्याच्या Drive मधल्या Sheet मध्ये जाते, आणि त्या दिवसाची वेगळी copy पण राहते. पायऱ्या फाइलच्या सुरुवातीला आहेत.
+`daily-sheet-backup.gs` हा script rohidasgirange13@gmail.com आणि secondopnion@gmail.com या दोन्ही खात्यांत टाका. रोज रात्री 9 वाजता सगळे खर्च, payment, हजेरी, ये-जा, रजा, स्टेशनरी, कंपनी वस्तू आणि पगार यांची नोंद (कर्मचाऱ्यांची खाजगी माहिती, PAN/आधार सोडून) त्या खात्याच्या Drive मधल्या Sheet मध्ये जाते, आणि त्या दिवसाची वेगळी copy पण राहते. पायऱ्या फाइलच्या सुरुवातीला आहेत.
 
 ### पायरी 3 — Login सेटिंग्ज
 1. **Authentication → Sign In / Providers** → *Email* चालू ठेवा. **Allow new users to sign up** बंद (OFF) करा — म्हणजे बाहेरचं कोणी स्वतः अकाउंट बनवू शकणार नाही.

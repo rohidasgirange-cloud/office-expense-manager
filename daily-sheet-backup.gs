@@ -6,7 +6,7 @@
  * THIS Google account's Drive, and keeps a dated copy for each day.
  *
  * Put the same script in BOTH accounts, so the backup is saved in two
- * places at once:  rohidasgirange13@gmail.com  and  proplegalservices@gmail.com
+ * places at once:  rohidasgirange13@gmail.com  and  secondopnion@gmail.com
  *
  * SETUP (once in each account, about 5 minutes):
  *  1) script.google.com → New project → name it "SO Daily Backup"
