@@ -306,6 +306,13 @@ tfoot td { font-weight: 700; background: #FFF9EC; border-top: 2px solid var(--li
 .setup { max-width: 640px; margin: 60px auto; }
 .setup code { background: var(--gold-soft); padding: 2px 6px; border-radius: 5px; }
 
+/* ---------- attendance ---------- */
+.att-today { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.att-date { font-family: var(--serif); font-size: 20px; color: var(--brown-800); }
+.att-state { margin-top: 4px; font-size: 15px; }
+.att-big { font-size: 17px; padding: 14px 26px; border-radius: 14px; }
+.att-strip { margin-bottom: 16px; }
+
 /* ---------- responsive ---------- */
 @media (max-width: 1000px) {
   .grid-2 { grid-template-columns: 1fr; }
@@ -328,6 +335,7 @@ tfoot td { font-weight: 700; background: #FFF9EC; border-top: 2px solid var(--li
   .split-box { grid-template-columns: 1fr 1fr; }
   .approval-list { grid-template-columns: 1fr; }
   .topbar .right .btn span.t { display: none; }
+  .att-big { width: 100%; }
 }
 @media (max-width: 420px) {
   .kpis { grid-template-columns: 1fr; }

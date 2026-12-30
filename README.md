@@ -15,6 +15,7 @@
 | Approvals / मंजुरी | Admin | बिलासकट pending खर्च, Approve / Reject (कारणासह). फक्त Approved खर्च बॅलन्समधून वजा |
 | Reports | Admin | महिन्यानुसार, कॅटेगरीनुसार, व्यक्तीनुसार. Excel/CSV डाउनलोड (बिल लिंकसह) + Audit trail |
 | Team | Admin | नाव, Role, Active/Inactive |
+| Attendance / हजेरी | सगळे | Member: Check In / Check Out बटण (वेळ server ची, फोनचं location सोबत). Admin: आजची हजेरी, Late marks, रजा/गैरहजर/half day दुरुस्ती, 26 ते 25 पगार cycle चा महिन्याचा रिपोर्ट + CSV |
 
 **कोणतीही नोंद कायमची डिलीट होत नाही** — database मध्येच delete बंद आहे. चुकीची receipt → *Cancel* (कारणासह), चुकीचा खर्च → *Reject*. प्रत्येक बदल `audit_log` मध्ये कोणी, कधी, काय बदललं यासह कायम राहतो. अपलोड केलेलं बिल बदलता / काढता येत नाही.
 
@@ -42,6 +43,9 @@ logo.png          कंपनीचा लोगो (तुम्ही अप�
 1. डावीकडे **SQL Editor** → **New query**.
 2. या repo मधली `schema.sql` फाइल उघडा, सगळा मजकूर कॉपी करून तिथे पेस्ट करा → **Run**.
 3. खाली "Success. No rows returned" दिसलं की झालं.
+
+### पायरी 2A — हजेरी (Attendance) चालू करा
+SQL Editor → New query → `attendance.sql` चा सगळा मजकूर पेस्ट करा → **Run**. (schema.sql नंतर एकदाच.) Late mark ची वेळ आणि सुट्टीचा दिवस `js/config.js` → `ATTENDANCE` मध्ये बदलता येतो.
 
 ### पायरी 3 — Login सेटिंग्ज
 1. **Authentication → Sign In / Providers** → *Email* चालू ठेवा. **Allow new users to sign up** बंद (OFF) करा — म्हणजे बाहेरचं कोणी स्वतः अकाउंट बनवू शकणार नाही.

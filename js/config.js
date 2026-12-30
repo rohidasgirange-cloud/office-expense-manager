@@ -35,6 +35,14 @@ window.APP_CONFIG = {
     "Other"
   ],
 
+  // Attendance / हजेरी
+  ATTENDANCE: {
+    LATE_AFTER: "10:15",      // check-in after this time = late mark
+    WEEKLY_OFF: [0],          // 0 = Sunday (add 6 for Saturday)
+    CYCLE_START_DAY: 26,      // pay cycle 26th to 25th, same as salary slips
+    ASK_LOCATION: true        // save phone location with check-in / check-out
+  },
+
   // Links in audit CSV export stay valid for this many days
   BILL_LINK_DAYS: 90
 };

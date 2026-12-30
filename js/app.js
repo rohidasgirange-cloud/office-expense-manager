@@ -39,11 +39,12 @@
     report: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
     team: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     menu: '<path d="M3 6h18M3 12h18M3 18h18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+    clock: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
   };
   const icon = k => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICON[k]}</svg>`;
 
-  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [] };
+  const S = { sb: null, user: null, me: null, profiles: {}, profileList: [], incomes: [], expenses: [], attendance: [], attMissing: false };
   const isAdmin = () => !!(S.me && S.me.role === 'admin' && S.me.active);
   const personName = id => (S.profiles[id] && (S.profiles[id].full_name || S.profiles[id].email)) || '—';
 
@@ -116,6 +117,8 @@
     S.profiles = Object.fromEntries(p.map(x => [x.id, x]));
     S.expenses = e;
     S.incomes = i || [];
+    try { S.attendance = await fetchAll('attendance', [['att_date', false], ['id', false]]); S.attMissing = false; }
+    catch (err) { S.attendance = []; S.attMissing = true; console.warn('attendance table not ready', err); }
     if (S.profiles[S.me.id]) S.me = S.profiles[S.me.id];
     updateBadges();
   }
@@ -232,6 +235,7 @@
     if (isAdmin()) return [
       ['Overview', null],
       ['dashboard', 'Dashboard', 'dash'],
+      ['attendance', 'Attendance / हजेरी', 'clock'],
       ['Money', null],
       ['income', 'Income / उत्पन्न', 'income'],
       ['approvals', 'Approvals / मंजुरी', 'check', 'approvals'],
@@ -244,6 +248,7 @@
     return [
       ['Overview', null],
       ['dashboard', 'Dashboard', 'dash'],
+      ['attendance', 'Attendance / हजेरी', 'clock'],
       ['Expenses', null],
       ['new-expense', 'Add Expense / खर्च टाका', 'add'],
       ['expenses', 'My Expenses', 'list']
@@ -298,7 +303,7 @@
   function route() {
     if (!S.me || !$('#view')) return;
     const h = (location.hash || '#dashboard').slice(1);
-    const routes = { dashboard: viewDashboard, 'new-expense': viewNewExpense, expenses: viewExpenses };
+    const routes = { dashboard: viewDashboard, attendance: viewAttendance, 'new-expense': viewNewExpense, expenses: viewExpenses };
     if (isAdmin()) Object.assign(routes, { income: viewIncome, approvals: viewApprovals, reports: viewReports, team: viewTeam });
     const key = routes[h] ? h : 'dashboard';
     $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
@@ -335,7 +340,9 @@
   //  DASHBOARD
   // =====================================================================
   function viewDashboard() {
-    return isAdmin() ? adminDashboard() : memberDashboard();
+    isAdmin() ? adminDashboard() : memberDashboard();
+    const strip = attStripHTML();
+    if (strip) { $('#view').insertAdjacentHTML('afterbegin', strip); bindPunch($('#view')); }
   }
 
   function adminDashboard() {
@@ -1021,6 +1028,223 @@
         toast('Saved', 'ok'); await loadData();
       });
     };
+  }
+
+  // =====================================================================
+  //  ATTENDANCE / हजेरी
+  // =====================================================================
+  const ATT = Object.assign({ LATE_AFTER: '10:15', HALF_DAY_HOURS: 4, WEEKLY_OFF: [0], CYCLE_START_DAY: 26, ASK_LOCATION: true }, C.ATTENDANCE || {});
+  const ATT_STATUS = {
+    present: 'Present / हजर', half_day: 'Half day / अर्धा दिवस', paid_leave: 'Paid leave / पगारी रजा',
+    unpaid_leave: 'Unpaid leave / बिनपगारी रजा', absent: 'Absent / गैरहजर', holiday: 'Holiday / सुट्टी'
+  };
+  const ATT_BADGE = { present: 'approved', half_day: 'pending', paid_leave: 'paid', unpaid_leave: 'due', absent: 'rejected', holiday: 'type' };
+  const attBadge = s => `<span class="badge b-${ATT_BADGE[s] || 'type'}">${esc((ATT_STATUS[s] || s).split(' / ')[0])}</span>`;
+  const isoLocal = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
+  const hhmm = ts => ts ? new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }) : '';
+  const timeLabel = ts => ts ? new Date(ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
+  const hoursOf = r => (r && r.check_in && r.check_out) ? (new Date(r.check_out) - new Date(r.check_in)) / 3600000 : null;
+  const hrsLabel = h => (h === null || h < 0) ? '—' : `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`;
+  const isLate = r => !!(r && r.check_in && hhmm(r.check_in) > ATT.LATE_AFTER);
+  const mapLink = (lat, lng) => (lat != null && lng != null) ? `<a href="https://maps.google.com/?q=${Number(lat)},${Number(lng)}" target="_blank" rel="noopener">📍</a>` : '';
+  const attRow = (uid, d) => S.attendance.find(a => a.user_id === uid && a.att_date === d);
+  const activePeople = () => S.profileList.filter(p => p.active);
+
+  function cycleRange(back = 0) {
+    const t = new Date(today() + 'T00:00:00');
+    let y = t.getFullYear(), m = t.getMonth();
+    if (t.getDate() < ATT.CYCLE_START_DAY) m -= 1;          // cycle started last month
+    m -= back;
+    const start = new Date(y, m, ATT.CYCLE_START_DAY);
+    const end = new Date(y, m + 1, ATT.CYCLE_START_DAY - 1);
+    const lab = d => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    return { from: isoLocal(start), to: isoLocal(end), label: `${lab(start)} – ${lab(end)}` };
+  }
+  function workingDays(from, to) {
+    const out = [], last = to < today() ? to : today();
+    for (let d = new Date(from + 'T00:00:00'); isoLocal(d) <= last; d.setDate(d.getDate() + 1))
+      if (!ATT.WEEKLY_OFF.includes(d.getDay())) out.push(isoLocal(d));
+    return out;
+  }
+  function attSummary(uid, from, to) {
+    const rows = S.attendance.filter(a => a.user_id === uid && a.att_date >= from && a.att_date <= to);
+    const c = s => rows.filter(r => r.status === s).length;
+    const wd = workingDays(from, to);
+    const seen = new Set(rows.map(r => r.att_date));
+    return {
+      rows, working: wd.length, present: c('present'), half: c('half_day'), paid: c('paid_leave'), unpaid: c('unpaid_leave'),
+      absent: c('absent'), holiday: c('holiday'), late: rows.filter(r => r.status === 'present' && isLate(r)).length,
+      noEntry: wd.filter(d => !seen.has(d)).length, missedOut: rows.filter(r => r.check_in && !r.check_out && r.att_date < today()).length
+    };
+  }
+
+  function getPos() {
+    return new Promise(res => {
+      if (!ATT.ASK_LOCATION || !navigator.geolocation) return res({ lat: null, lng: null });
+      navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude }),
+        () => res({ lat: null, lng: null }), { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+    });
+  }
+  async function punch(kind, btn) {
+    await busy(btn, async () => {
+      const pos = await getPos();
+      const { error } = await S.sb.rpc(kind === 'in' ? 'att_check_in' : 'att_check_out', { p_lat: pos.lat, p_lng: pos.lng });
+      if (error) return fail(error);
+      toast(kind === 'in' ? 'Checked in ✔ हजेरी लागली' : 'Checked out ✔', 'ok');
+      await loadData(); route();
+    });
+  }
+
+  function myTodayCard() {
+    const r = attRow(S.me.id, today());
+    const leaveLike = r && !r.check_in && r.status !== 'present';
+    let state, btn = '';
+    if (leaveLike) state = `आज: ${attBadge(r.status)}${r.note ? ` <span class="muted">${esc(r.note)}</span>` : ''}`;
+    else if (!r || !r.check_in) { state = '<span class="muted">आज अजून हजेरी लावलेली नाही</span>'; btn = `<button class="btn btn-gold att-big" data-punch="in">✅ Check In / हजेरी लावा</button>`; }
+    else if (!r.check_out) { state = `In: <b>${timeLabel(r.check_in)}</b> ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}`; btn = `<button class="btn btn-dark att-big" data-punch="out">🏁 Check Out / निघताना</button>`; }
+    else state = `In <b>${timeLabel(r.check_in)}</b> · Out <b>${timeLabel(r.check_out)}</b> · ${hrsLabel(hoursOf(r))} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}`;
+    return `<div class="card att-today">
+      <div><div class="att-date">${esc(fmtDate(today()))}</div><div class="att-state">${state}</div>
+      ${ATT.ASK_LOCATION ? '<div class="sub muted">Check in करताना फोनचं location सोबत save होतं.</div>' : ''}</div>
+      ${btn}</div>`;
+  }
+
+  function attStripHTML() {
+    if (S.attMissing) return '';
+    if (!isAdmin()) return myTodayCard();
+    const ppl = activePeople(), d = today();
+    const inNow = ppl.filter(p => { const r = attRow(p.id, d); return r && r.check_in; }).length;
+    const leave = ppl.filter(p => { const r = attRow(p.id, d); return r && !r.check_in && r.status !== 'present'; }).length;
+    return `<div class="notice att-strip">🕘 आजची हजेरी: <b>${inNow}/${ppl.length}</b> हजर${leave ? ` · ${leave} रजेवर` : ''} · <a href="#attendance">Attendance पहा →</a></div>`;
+  }
+  const punchClick = e => { const b = e.target.closest('[data-punch]'); if (b) { punch(b.dataset.punch, b); return true; } return false; };
+  function bindPunch(root) { root.onclick = punchClick; }
+
+  function viewAttendance() {
+    setTitle('Attendance / हजेरी', isAdmin() ? 'Team attendance, corrections and monthly report' : 'Check in, check out and your days');
+    if (S.attMissing) {
+      $('#view').innerHTML = `<div class="card setup"><h3>Attendance setup pending</h3>
+        <p>Supabase → SQL Editor मध्ये <code>attendance.sql</code> एकदा Run करा, मग Refresh करा.</p></div>`;
+      return;
+    }
+    return isAdmin() ? adminAttendance() : memberAttendance();
+  }
+
+  function cycleOptions() {
+    return [0, 1, 2].map(b => { const c = cycleRange(b); return `<option value="${b}">${esc(c.label)}${b === 0 ? ' (चालू)' : ''}</option>`; }).join('');
+  }
+
+  function memberAttendance() {
+    $('#view').innerHTML = `${myTodayCard()}
+      <div class="card">
+        <div class="card-head"><h3>My attendance</h3><select class="input" id="aCycle" style="max-width:260px">${cycleOptions()}</select></div>
+        <div id="aKpis"></div>
+        <div class="table-wrap" id="aTable"></div>
+      </div>`;
+    const draw = () => {
+      const c = cycleRange(+$('#aCycle').value);
+      const s = attSummary(S.me.id, c.from, c.to);
+      $('#aKpis').innerHTML = `<div class="kpis">
+        ${kpi('Present', s.present + (s.half ? ` + ${s.half}×½` : ''), `${s.working} working days`, 'green')}
+        ${kpi('Leave', s.paid + s.unpaid, `paid ${s.paid} · unpaid ${s.unpaid}`, 'blue')}
+        ${kpi('Late marks', s.late, `after ${ATT.LATE_AFTER}`, 'amber')}
+        ${kpi('No entry', s.noEntry, 'days with no attendance', 'red')}</div>`;
+      const rows = s.rows.slice().sort((a, b) => b.att_date.localeCompare(a.att_date));
+      $('#aTable').innerHTML = `<table><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>Note</th></tr></thead>
+        <tbody>${rows.map(r => `<tr><td>${esc(fmtDate(r.att_date))}</td><td>${timeLabel(r.check_in)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}</td>
+          <td>${timeLabel(r.check_out)}</td><td>${hrsLabel(hoursOf(r))}</td><td>${attBadge(r.status)}</td><td>${esc(r.note || '')}</td></tr>`).join('') || emptyRow(6, 'No attendance in this period')}</tbody></table>`;
+    };
+    $('#aCycle').addEventListener('input', draw);
+    draw();
+    bindPunch($('#view'));
+  }
+
+  function adminAttendance() {
+    $('#view').innerHTML = `${myTodayCard()}
+      <div class="card">
+        <div class="card-head">
+          <div class="filters"><button class="btn btn-gold btn-sm" data-tab="day">Day view / दिवस</button><button class="btn btn-ghost btn-sm" data-tab="month">Monthly report / महिना</button></div>
+          <div class="filters" id="aCtl"></div>
+        </div>
+        <div id="aBody"></div>
+      </div>`;
+    let tab = 'day', day = today(), back = 0;
+    const draw = () => {
+      $$('[data-tab]').forEach(b => { b.className = 'btn btn-sm ' + (b.dataset.tab === tab ? 'btn-gold' : 'btn-ghost'); });
+      if (tab === 'day') {
+        $('#aCtl').innerHTML = `<input class="input" type="date" id="aDay" value="${day}" max="${today()}">`;
+        const ppl = activePeople();
+        const rows = ppl.map(p => ({ p, r: attRow(p.id, day) }));
+        const cnt = f => rows.filter(f).length;
+        $('#aBody').innerHTML = `<div class="kpis">
+          ${kpi('Present', cnt(x => x.r && x.r.check_in), `of ${ppl.length}`, 'green')}
+          ${kpi('Late', cnt(x => isLate(x.r)), `after ${ATT.LATE_AFTER}`, 'amber')}
+          ${kpi('Leave / off', cnt(x => x.r && !x.r.check_in && x.r.status !== 'present'), '', 'blue')}
+          ${kpi('No entry', cnt(x => !x.r), 'not marked yet', 'red')}</div>
+          <div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>Note</th><th></th></tr></thead>
+          <tbody>${rows.map(({ p, r }) => `<tr>
+            <td><b>${esc(p.full_name || p.email)}</b></td>
+            <td>${r ? `${timeLabel(r.check_in)} ${mapLink(r.in_lat, r.in_lng)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}` : '—'}</td>
+            <td>${r ? `${timeLabel(r.check_out)} ${mapLink(r.out_lat, r.out_lng)}` : '—'}</td>
+            <td>${hrsLabel(hoursOf(r))}</td>
+            <td>${r ? attBadge(r.status) : '<span class="badge b-nobill">No entry</span>'}</td>
+            <td>${esc((r && r.note) || '')}</td>
+            <td><button class="btn btn-dark btn-sm" data-edit="${p.id}">Edit</button></td></tr>`).join('') || emptyRow(7, 'No team members')}</tbody></table></div>`;
+        $('#aDay').addEventListener('input', e => { day = e.target.value || today(); draw(); });
+      } else {
+        $('#aCtl').innerHTML = `<select class="input" id="aCycle">${cycleOptions()}</select><button class="btn btn-ghost btn-sm" id="aCsv">⬇ Excel/CSV</button><button class="btn btn-ghost btn-sm" id="aCsvDays">⬇ Day-wise CSV</button>`;
+        $('#aCycle').value = String(back);
+        const c = cycleRange(back);
+        const list = activePeople().map(p => ({ p, s: attSummary(p.id, c.from, c.to) }));
+        $('#aBody').innerHTML = `<p class="muted" style="margin:0 0 10px">Pay cycle ${esc(c.label)} · weekly off: Sunday · late after ${ATT.LATE_AFTER} · पगार स्लिपसाठी हेच आकडे वापरता येतील.</p>
+          <div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Working days</th><th class="num">Present</th><th class="num">Half day</th><th class="num">Paid leave</th><th class="num">Unpaid leave</th><th class="num">Absent</th><th class="num">Holiday</th><th class="num">Late marks</th><th class="num">No entry</th></tr></thead>
+          <tbody>${list.map(({ p, s }) => `<tr><td><b>${esc(p.full_name || p.email)}</b>${s.missedOut ? `<div class="reason">${s.missedOut} day(s) without check-out</div>` : ''}</td>
+            <td class="num">${s.working}</td><td class="num">${s.present}</td><td class="num">${s.half}</td><td class="num">${s.paid}</td><td class="num">${s.unpaid}</td>
+            <td class="num">${s.absent}</td><td class="num">${s.holiday}</td><td class="num">${s.late}</td><td class="num">${s.noEntry ? `<b style="color:var(--red)">${s.noEntry}</b>` : 0}</td></tr>`).join('') || emptyRow(10, 'No team members')}</tbody></table></div>`;
+        $('#aCycle').addEventListener('input', e => { back = +e.target.value; draw(); });
+        $('#aCsv').onclick = () => downloadCSV(`attendance_summary_${c.from}_to_${c.to}.csv`, [
+          ['Name', 'Email', 'Cycle from', 'Cycle to', 'Working days', 'Present', 'Half day', 'Paid leave', 'Unpaid leave', 'Absent', 'Holiday', 'Late marks', 'No entry'],
+          ...list.map(({ p, s }) => [p.full_name, p.email, c.from, c.to, s.working, s.present, s.half, s.paid, s.unpaid, s.absent, s.holiday, s.late, s.noEntry])]);
+        $('#aCsvDays').onclick = () => downloadCSV(`attendance_days_${c.from}_to_${c.to}.csv`, [
+          ['Date', 'Name', 'Check in', 'Check out', 'Hours', 'Late', 'Status', 'Note', 'In location', 'Out location'],
+          ...S.attendance.filter(a => a.att_date >= c.from && a.att_date <= c.to).sort((a, b) => a.att_date.localeCompare(b.att_date))
+            .map(r => [r.att_date, personName(r.user_id), hhmm(r.check_in), hhmm(r.check_out), hoursOf(r) === null ? '' : +hoursOf(r).toFixed(2), isLate(r) ? 'Yes' : '',
+              ATT_STATUS[r.status] || r.status, r.note || '', r.in_lat != null ? `${r.in_lat},${r.in_lng}` : '', r.out_lat != null ? `${r.out_lat},${r.out_lng}` : ''])]);
+      }
+    };
+    $('#view').onclick = e => {
+      if (punchClick(e)) return;
+      const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); return; }
+      const ed = e.target.closest('[data-edit]'); if (ed) editAttendance(ed.dataset.edit, day);
+    };
+    draw();
+  }
+
+  function editAttendance(uid, d) {
+    const r = attRow(uid, d);
+    const opts = Object.entries(ATT_STATUS).map(([k, v]) => `<option value="${k}" ${(r ? r.status : 'present') === k ? 'selected' : ''}>${esc(v)}</option>`).join('');
+    modal(`${personName(uid)} · ${fmtDate(d)}`, `
+      <form class="form" id="attForm">
+        <div class="field full"><label>Status / स्थिती</label><select class="input" name="status">${opts}</select></div>
+        <div class="field"><label>Check in</label><input class="input" type="time" name="tin" value="${r ? hhmm(r.check_in) : ''}"></div>
+        <div class="field"><label>Check out</label><input class="input" type="time" name="tout" value="${r ? hhmm(r.check_out) : ''}"></div>
+        <div class="field full"><label>Note / कारण</label><input class="input" name="note" value="${esc((r && r.note) || '')}" placeholder="e.g. Registration office visit, sick leave"></div>
+        <div class="field full muted" style="font-size:12.5px">प्रत्येक बदल audit log मध्ये कोणी, कधी केला यासह राहतो.</div>
+        <div class="form-actions"><button class="btn btn-gold" type="submit">Save</button></div>
+      </form>`, (w, close) => {
+      const f = $('#attForm', w);
+      f.addEventListener('submit', e => {
+        e.preventDefault();
+        const ts = v => v ? new Date(`${d}T${v}:00+05:30`).toISOString() : null;
+        const row = { status: f.elements.status.value, check_in: ts(f.elements.tin.value), check_out: ts(f.elements.tout.value), note: f.elements.note.value.trim() || null, marked_by: S.me.id };
+        busy(f.querySelector('button'), async () => {
+          const q = r ? S.sb.from('attendance').update(row).eq('id', r.id) : S.sb.from('attendance').insert(Object.assign({ user_id: uid, att_date: d }, row));
+          const { error } = await q;
+          if (error) return fail(error);
+          toast('Saved', 'ok'); close(); await loadData(); route();
+        });
+      });
+    });
   }
 
   // go
