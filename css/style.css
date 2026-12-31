@@ -655,7 +655,10 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
   .ms-name { display: flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; font: inherit; color: var(--brown-800); cursor: pointer; min-width: 0; text-align: left; }
   .ms-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ms-name i { font-style: normal; color: var(--gold); font-size: 11px; transition: transform .2s; }
   .my-strip.open .ms-name i { transform: rotate(180deg); }
-  .ms-row .badge { font-size: 10.5px; padding: 2px 7px; } .ms-late { font-style: normal; color: #d97706; font-weight: 700; font-size: 10px; }
+  .ms-row .badge { font-size: 10.5px; padding: 2px 7px; }
+  /* IN time stays on the same line as the rest; "Late" hangs just below it */
+  .ms-in { position: relative; } .ms-late { position: absolute; left: 0; top: 100%; font-style: normal; color: #d97706; font-weight: 700; font-size: 10px; line-height: 1.2; }
+  .ms-card { padding-bottom: 14px; }
   .ms-det { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--gold-soft); font-size: 13px; }
   .ms-place { font-weight: 600; margin-bottom: 6px; }
   /* make room: slightly tighter top so all four parts fit on the first screen */

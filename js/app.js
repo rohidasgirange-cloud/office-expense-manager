@@ -1043,7 +1043,7 @@
     return `<div class="my-strip"><div class="ms-card">
         <div class="ms-row ms-h"><span>Name</span><span>In</span><span>Out</span><span>Hours</span><span>Status</span></div>
         <div class="ms-row"><button type="button" class="ms-name" data-mystrip>${avatarHTML(me, 'xs')}<b>${esc((realName(S.me) || S.me.email).split(/\s+/)[0])}</b><i>▾</i></button>
-          <span>${r ? timeLabel(r.check_in) : '—'}${r && isLate(r) ? ' <em class="ms-late">Late</em>' : ''}</span><span>${r ? timeLabel(r.check_out) : '—'}</span><span>${hrsLabel(hoursOf(r))}</span><span>${st}</span></div></div>
+          <span class="ms-in">${r ? timeLabel(r.check_in) : '—'}${r && isLate(r) ? '<em class="ms-late">Late</em>' : ''}</span><span>${r ? timeLabel(r.check_out) : '—'}</span><span>${hrsLabel(hoursOf(r))}</span><span>${st}</span></div></div>
       <div class="ms-det" hidden>${r && r.place_name ? `<div class="ms-place">📍 ${esc(placeText(r.work_mode, r.place_name))}${r.in_address ? ' · ' + esc(r.in_address) : ''}</div>` : ''}${det}</div></div>`;
   }
   document.addEventListener('click', e => {
