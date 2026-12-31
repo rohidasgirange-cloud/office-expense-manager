@@ -2316,10 +2316,11 @@
     setTitle('Company Assets / कंपनीच्या वस्तू', admin ? 'Who and which site has which company item' : 'Company items you have');
     if (S.statMissing) { $('#view').innerHTML = '<div class="card setup"><h3>Setup pending</h3><p>Supabase मध्ये <code>stationery-assets.sql</code> एकदा Run करा.</p></div>'; return; }
     const list = admin ? S.assets : S.assets.filter(a => a.holder_user === S.me.id);
-    const table = rows => `<div class="table-wrap"><table class="as-tbl"><thead><tr><th>Item</th><th>Type</th><th>Serial</th><th class="num">Qty</th>${admin ? '<th>Where</th>' : ''}<th>Status</th><th></th></tr></thead>
-      <tbody>${rows.map(a => `<tr><td><b>${esc(a.asset_name)}</b>${[assetDetails(a), a.condition].filter(Boolean).length ? `<span class="muted"> · ${esc([assetDetails(a), a.condition].filter(Boolean).join(' · '))}</span>` : ''}</td><td>${esc(a.category || '')}</td><td>${esc(a.serial_no || '')}</td>
-        <td class="num">${a.qty}</td>${admin ? `<td>${esc(holderText(a))}</td>` : ''}<td>${asBadge(a.status)}</td>
-        <td>${a.photo_path ? `<button class="btn btn-ghost btn-sm" data-asphoto="${esc(a.photo_path)}">📷</button> ` : ''}${admin ? `<button class="btn btn-dark btn-sm" data-asedit="${a.id}">Edit</button>` : ''}</td></tr>`).join('') || emptyRow(admin ? 7 : 6, 'No assets yet')}</tbody></table></div>`;
+    const yn = v => v === true ? 'Yes' : v === false ? 'No' : '—';
+    const table = rows => `<div class="table-wrap"><table class="as-tbl xl"><thead><tr><th class="num">Sr.</th><th>Item</th><th>Type</th><th>Company</th><th>Model</th><th>Mobile no.</th><th>Serial / IMEI</th><th>Charger</th><th>Mouse</th><th>Condition</th><th class="num">Qty</th><th class="num">Price</th>${admin ? '<th>Where</th>' : ''}<th>Status</th><th></th></tr></thead>
+      <tbody>${rows.map((a, i) => `<tr><td class="num">${i + 1}</td><td><b>${esc(a.asset_name)}</b></td><td>${esc(a.category || '')}</td><td>${esc(a.company_name || '—')}</td><td>${esc(a.model_no || '—')}</td><td>${esc(a.mobile_no || '—')}</td><td>${esc(a.serial_no || '—')}</td>
+        <td>${yn(a.with_charger)}</td><td>${yn(a.with_mouse)}</td><td>${esc(a.condition || '—')}</td><td class="num">${a.qty}</td><td class="num">${a.price ? inr(a.price) : '—'}</td>${admin ? `<td>${esc(holderText(a))}</td>` : ''}<td>${asBadge(a.status)}</td>
+        <td>${a.photo_path ? `<button class="btn btn-ghost btn-sm" data-asphoto="${esc(a.photo_path)}">📷</button> ` : ''}${admin ? `<button class="btn btn-dark btn-sm" data-asedit="${a.id}">Edit</button>` : ''}</td></tr>`).join('') || emptyRow(admin ? 15 : 14, 'No assets yet')}</tbody></table></div>`;
     let groups = '';
     if (admin) {
       const by = {};
