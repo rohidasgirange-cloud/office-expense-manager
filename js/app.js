@@ -1103,7 +1103,7 @@
   //  WORK REPORT / कामांचा रिपोर्ट: everyone sees the day's site work, Pending first
   // =====================================================================
   async function viewWork() {
-    setTitle('Work report / कामांचा रिपोर्ट', 'बाहेरची कामं: कोणी टाकली, कोणी सांगितली, झाली की पेंडिंग');
+    setTitle('Outdoor work report / बाहेरच्या कामांचा रिपोर्ट', 'बाहेरची कामं: कोणी टाकली, कोणी सांगितली, झाली की पेंडिंग');
     let day = today();
     const draw = async () => {
       const { data, error } = await S.sb.rpc('team_work', { p_date: day });
@@ -1135,7 +1135,7 @@
       ['attendance', 'Attendance / हजेरी', 'clock'],
       ['stationery', 'Stationery / स्टेशनरी', 'list'],
       ['assets', 'Company Assets / वस्तू', 'team'],
-      ['work', 'Work report / कामांचा रिपोर्ट', 'report'],
+      ['work', 'Outdoor work report / बाहेरच्या कामांचा रिपोर्ट', 'report'],
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
       ['gallery', 'Gallery / फोटो', 'list'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
@@ -1158,7 +1158,7 @@
       ['stationery', 'Stationery / स्टेशनरी', 'list'],
       ['assets', 'Company Assets / वस्तू', 'team'],
       ['profile', 'My details / माझी माहिती', 'team'],
-      ['work', 'Work report / कामांचा रिपोर्ट', 'report'],
+      ['work', 'Outdoor work report / बाहेरच्या कामांचा रिपोर्ट', 'report'],
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
       ['gallery', 'Gallery / फोटो', 'list'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
@@ -1356,7 +1356,7 @@
       ${app('attendance', '🕘', 'Attendance')}
       ${app('stationery', '✏️', 'Stationery', isPurchaser() ? openSt.length : 0)}
       ${app('assets', '💼', 'Assets')}
-      ${app('work', '📋', 'Work report')}
+      ${app('work', '📋', 'Outdoor work')}
       ${app('notices', '📢', 'Notices', unreadNotices().length)}
       ${app('calendar', '📅', 'Calendar')}
       ${app(admin ? 'income' : 'salary', admin ? '💰' : '🧾', admin ? 'Income' : 'Salary')}</div>`;
