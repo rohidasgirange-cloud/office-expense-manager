@@ -18,15 +18,13 @@
   const inrFmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
   const inr = n => inrFmt.format(num(n));
   const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-  // centre button of the bottom bar: Check In → Check Out → "✔ Out झाला"; a new day (after 12 midnight) shows Check In again
+  // centre button of the bottom bar: Check In → Check Out → "Out"; a new day (after 12 midnight) shows Check In again
   let tabDay = null;
   function tabInLabel() {
     const tin = document.querySelector('.tabbar .tab-in'); if (!tin || !S.me) return;
     const r0 = attRow(S.me.id, today());
     const st = !r0 || !r0.check_in ? 'in' : r0.check_out ? 'done' : 'out';
-    tin.firstElementChild.textContent = st === 'done' ? '✔' : '🕘';
-    tin.lastChild.textContent = st === 'in' ? 'Check In' : st === 'out' ? 'Check Out' : 'Out झाला';
-    tin.classList.toggle('tab-done', st === 'done');
+    tin.lastChild.textContent = st === 'in' ? 'Check In' : st === 'out' ? 'Check Out' : 'Out';
   }
   setInterval(() => {
     const d = today();
