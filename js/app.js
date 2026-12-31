@@ -1126,6 +1126,7 @@
           ${pill(pend.length, 'Expenses waiting', '#expenses', 'brown')}
           ${pill(myLv.length, 'Leave waiting', '#attendance', 'violet')}
           ${pill(S.leaves.filter(l => l.alternate_user === S.me.id && l.status === 'pending' && l.handover_status === 'waiting').length, 'Handover for me / माझ्याकडे काम', '#attendance', 'amber')}
+          ${pill(S.leaves.filter(l => l.alternate_user === S.me.id && l.handover_status === 'accepted' && ['pending', 'approved'].includes(l.status) && !l.report_at && !reportDue(l)).length, 'Accepted handovers / स्वीकारलेली कामं', '#attendance', 'violet')}
           ${pill(S.leaves.filter(l => l.alternate_user === S.me.id && reportDue(l)).length, 'Handover report due / रिपोर्ट द्यायचा', '#attendance', 'red')}
           ${pill(S.leaves.filter(l => l.user_id === S.me.id && confirmDue(l)).length, 'Confirm work status / status confirm करा', '#attendance', 'red')}
           ${pill(myAs.length, 'Assets with me', '#assets', 'blue')}
@@ -1985,8 +1986,15 @@
         ${workList(l).map((t, i) => repRow(i, esc(t), (l.report_items || [])[i])).join('')}
         <div class="rep-extra"></div><button class="btn btn-ghost btn-sm" type="button" data-addx>+ नवीन काम / Extra task</button></div>
         <div class="ho-act"><button class="btn btn-gold btn-sm" type="submit">Submit report / सबमिट</button></div></form>`).join('')}</div>` : '');
-    if (!mine.length) return dueHTML;
-    return dueHTML + `<div class="card handover"><div class="card-head"><h3>🤝 Work handover for you / तुमच्याकडे काम (${mine.length})</h3></div>
+    // work I already accepted: stays visible until my report for it is in
+    const acc = S.leaves.filter(l => l.alternate_user === S.me.id && l.handover_status === 'accepted' && ['pending', 'approved'].includes(l.status) && !l.report_at && !reportDue(l));
+    const accHTML = acc.length ? `<div class="card handover"><div class="card-head"><h3>📌 मी स्वीकारलेली कामं / Accepted handovers (${acc.length})</h3></div>
+      ${acc.map(l => `<div class="ho-item"><div style="flex:1"><b>${esc(personName(l.user_id))}</b> रजेवर: ${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''}
+        <span class="badge ${l.status === 'approved' ? 'b-approved' : 'b-pending'}">${l.status === 'approved' ? 'रजा मंजूर' : 'Admin मंजुरी बाकी'}</span>
+        <div class="ho-work">${workListHTML(l)}</div>
+        <div class="sub muted">रजेच्या पहिल्या दिवशी संध्याकाळपासून इथे प्रत्येक कामाचा status (डन / पेंडिंग) टाकायचा रिपोर्ट येईल.</div></div></div>`).join('')}</div>` : '';
+    if (!mine.length) return dueHTML + accHTML;
+    return dueHTML + accHTML + `<div class="card handover"><div class="card-head"><h3>🤝 Work handover for you / तुमच्याकडे काम (${mine.length})</h3></div>
       ${mine.map(l => `<div class="ho-item"><div><b>${esc(personName(l.user_id))}</b> रजेवर: ${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''} ${l.is_late ? '<span class="badge b-rejected">उशिरा अर्ज</span>' : ''}
         <div class="ho-work">${workListHTML(l)}</div></div>
         <div class="ho-act"><button class="btn btn-green btn-sm" data-hook="${l.id}">✔ Accept / स्वीकारतो</button><button class="btn btn-ghost btn-sm" data-hono="${l.id}">Can't take / नाही</button></div></div>`).join('')}</div>`;
