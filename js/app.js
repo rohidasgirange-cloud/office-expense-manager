@@ -1336,7 +1336,7 @@
         <div class="ms-row ms-h"><span>Name</span><span>In</span><span>Out</span><span>Hours</span><span>Status</span></div>
         <div class="ms-row"><button type="button" class="ms-name" data-mystrip>${avatarHTML(me, 'xs')}<b>${esc((realName(S.me) || S.me.email).split(/\s+/)[0])}</b><i>▾</i></button>
           <span class="ms-in">${r ? timeLabel(r.check_in) : '—'}${r && isLate(r) ? '<em class="ms-late">Late</em>' : ''}</span><span>${r ? timeLabel(r.check_out) : '—'}</span><span>${hrsLabel(hoursOf(r))}</span><span>${st}</span></div></div>
-      <div class="ms-det" hidden>${r && r.place_name ? `<div class="ms-place">📍 ${esc(placeText(r.work_mode, r.place_name))}${r.in_address ? ' · ' + esc(r.in_address) : ''}</div>` : ''}${det}</div></div>`;
+      <div class="ms-det" hidden>${r && r.place_name ? `<div class="ms-place">📍 ${esc(placeText(r.work_mode, r.place_name))}${r.in_address ? ' · ' + esc(r.in_address) : ''}</div>` : ''}${r && r.check_out && r.out_address ? `<div class="ms-place">🏁 Out: ${esc(r.out_address)}</div>` : ''}${det}</div></div>`;
   }
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-mystrip]'); if (!b) return;
@@ -2840,6 +2840,8 @@
   const isEarly = r => !!(r && r.check_out && hms(r.check_out) < ATT.OFFICE_END + ':00');
   const PLACES = { office: '🏢 Office / ऑफिस', reg_office: '🏛️ Registration office / रजिस्ट्रेशन ऑफिस', outside: '📍 Outside / बाहेर' };
   const placeShort = { office: 'Office', reg_office: 'Reg. office', outside: 'Outside' };
+  // where the person checked out, shown the same way as the check-in place
+  const outTag = r => (r && r.check_out && r.out_address) ? ` <span class="badge b-type">📍 ${esc(r.out_address)}</span>${r.out_photo_path ? ` <button class="btn btn-ghost btn-sm" data-attphoto="${esc(r.out_photo_path)}">📷</button>` : ''}` : '';
   const wfhTag = r => (r && r.check_in && r.work_mode) ? ` <span class="badge b-type">${esc(placeShort[r.work_mode] || r.work_mode)}${r.place_name ? ' · ' + esc(r.place_name) : ''}</span>${r.att_photo_path ? ` <button class="btn btn-ghost btn-sm" data-attphoto="${esc(r.att_photo_path)}">📷</button>` : ''}${photoMismatch(r) ? ' <span class="badge b-rejected" title="Photo time and check-in time differ by more than 10 minutes">⚠ time</span>' : ''}` : '';
   const photoMismatch = r => !!(r && r.photo_taken_at && r.check_in && Math.abs(new Date(r.photo_taken_at) - new Date(r.check_in)) > 10 * 60000);
   const earlyTag = r => (isEarly(r) ? ' <span class="badge b-due">Early</span>' : '') + outReviewTag(r);
@@ -3044,7 +3046,7 @@
     const vi = (S.visitItems || []).filter(v => v.user_id === uid && v.att_date === d);
     if (r && r.check_in) ev.push({ at: r.check_in, t: 'IN', place: placeText(r.work_mode, r.place_name), purpose: r.purpose, by: r.assigned_by, photo: r.att_photo_path, lat: r.in_lat, lng: r.in_lng, pAt: r.photo_taken_at, items: vi.filter(v => !v.move_id) });
     myMoves(uid, d).forEach(m => ev.push({ at: m.at, t: m.kind === 'leave' ? 'LEFT' : 'REACHED', place: placeText(m.place_mode, m.place_name), purpose: m.kind === 'reach' ? '' : m.purpose, by: m.assigned_by, photo: m.photo_path, lat: m.lat, lng: m.lng, pAt: m.photo_at, items: vi.filter(v => String(v.move_id) === String(m.id)) }));
-    if (r && r.check_out) ev.push({ at: r.check_out, t: 'OUT', place: '', photo: r.out_photo_path, lat: r.out_lat, lng: r.out_lng, pAt: r.out_photo_at });
+    if (r && r.check_out) ev.push({ at: r.check_out, t: 'OUT', place: r.out_address || '', photo: r.out_photo_path, lat: r.out_lat, lng: r.out_lng, pAt: r.out_photo_at });
     ev.sort((a, b) => String(a.at).localeCompare(String(b.at)));
     return ev;
   }
@@ -3068,7 +3070,7 @@
       btn = `<div class="att-btns">${tr ? '<button class="btn btn-gold att-big" data-punch="reach">📍 नवीन साईटवर In / Reached</button>'
         : '<button class="btn btn-ghost att-big" data-punch="leave">🔄 साईट बदल / Site change</button>'}
         <button class="btn btn-dark att-big" data-punch="out">🏁 Check Out / निघताना</button></div>`; }
-    else state = `In <b>${timeLabel(r.check_in)}</b>${wfhTag(r)} · Out <b>${timeLabel(r.check_out)}</b> · ${hrsLabel(hoursOf(r))} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}`;
+    else state = `In <b>${timeLabel(r.check_in)}</b>${wfhTag(r)} · Out <b>${timeLabel(r.check_out)}</b>${outTag(r)} · ${hrsLabel(hoursOf(r))} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}`;
     const ev = r && r.check_in ? dayLog(S.me.id, today()) : [];
     return `<div class="card att-today">
       <div><div class="att-date">${esc(fmtDate(today()))}</div><div class="att-state">${state}</div>
@@ -3171,7 +3173,7 @@
       const rows = s.rows.slice().sort((a, b) => b.att_date.localeCompare(a.att_date));
       $('#aTable').innerHTML = `<table><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>Note</th></tr></thead>
         <tbody>${rows.map(r => `<tr><td>${esc(fmtDate(r.att_date))}</td><td>${timeLabel(r.check_in)}${wfhTag(r)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}</td>
-          <td>${timeLabel(r.check_out)}${earlyTag(r)}</td><td>${hrsLabel(hoursOf(r))}</td><td>${attBadge(r.status)}</td><td>${esc(r.note || '')}</td></tr>`).join('') || emptyRow(6, 'No attendance in this period')}</tbody></table>`;
+          <td>${timeLabel(r.check_out)}${outTag(r)}${earlyTag(r)}</td><td>${hrsLabel(hoursOf(r))}</td><td>${attBadge(r.status)}</td><td>${esc(r.note || '')}</td></tr>`).join('') || emptyRow(6, 'No attendance in this period')}</tbody></table>`;
     };
     $('#aCycle').addEventListener('input', draw);
     draw();
@@ -3213,7 +3215,7 @@
           <tbody>${rows.map(({ p, r }) => `<tr>
             <td><b>${esc(realName(p) || p.email)}</b></td>
             <td>${r ? `${timeLabel(r.check_in)}${wfhTag(r)} ${mapLink(r.in_lat, r.in_lng)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}` : '—'}</td>
-            <td>${r ? `${timeLabel(r.check_out)} ${mapLink(r.out_lat, r.out_lng)}${earlyTag(r)}` : '—'}</td>
+            <td>${r ? `${timeLabel(r.check_out)}${outTag(r)} ${mapLink(r.out_lat, r.out_lng)}${earlyTag(r)}` : '—'}</td>
             <td>${hrsLabel(hoursOf(r))}</td>
             <td>${r ? attBadge(r.status) : isWeeklyOff(p.id, day) ? '<span class="badge b-type">Weekly off</span>' : '<span class="badge b-nobill">No entry</span>'}</td>
             <td>${esc((r && r.note) || '')}</td>
