@@ -1167,6 +1167,7 @@
               ${pill(pendLv.filter(l => l.handover_status === 'accepted').length, `Leave to approve${pendLv.length ? ' · ' + pendLv.length + ' in process' : ''}${pendLv.some(l => l.is_late) ? ' · ' + pendLv.filter(l => l.is_late).length + ' late' : ''}`, '#attendance', 'violet')}
               ${pill(openSt.length, 'Stationery requests', '#stationery', 'green')}
               ${pill((S.epChanges || []).filter(x => x.status === 'pending').length, 'Details change requests / माहिती बदल', '#profile', 'violet')}
+              ${pill(S.attendance.filter(r => r.out_review === 'pending').length, 'Out from another place / Out मंजुरी', '#attendance', 'amber')}
               ${pill(S.leaves.filter(finalDue).length, 'Leave final approval / फायनल मंजुरी', '#attendance', 'violet')}
               ${pill(S.leaves.filter(reportDue).length, 'Handover reports pending / रिपोर्ट बाकी', '#attendance', 'amber')}
             </div></div>
@@ -2609,7 +2610,7 @@
   const placeShort = { office: 'Office', reg_office: 'Reg. office', outside: 'Outside' };
   const wfhTag = r => (r && r.check_in && r.work_mode) ? ` <span class="badge b-type">${esc(placeShort[r.work_mode] || r.work_mode)}${r.place_name ? ' · ' + esc(r.place_name) : ''}</span>${r.att_photo_path ? ` <button class="btn btn-ghost btn-sm" data-attphoto="${esc(r.att_photo_path)}">📷</button>` : ''}${photoMismatch(r) ? ' <span class="badge b-rejected" title="Photo time and check-in time differ by more than 10 minutes">⚠ time</span>' : ''}` : '';
   const photoMismatch = r => !!(r && r.photo_taken_at && r.check_in && Math.abs(new Date(r.photo_taken_at) - new Date(r.check_in)) > 10 * 60000);
-  const earlyTag = r => isEarly(r) ? ' <span class="badge b-due">Early</span>' : '';
+  const earlyTag = r => (isEarly(r) ? ' <span class="badge b-due">Early</span>' : '') + outReviewTag(r);
   const mapLink = (lat, lng) => (lat != null && lng != null) ? `<a href="https://maps.google.com/?q=${Number(lat)},${Number(lng)}" target="_blank" rel="noopener">📍</a>` : '';
   const attRow = (uid, d) => S.attendance.find(a => a.user_id === uid && a.att_date === d);
   const activePeople = () => S.profileList.filter(p => p.active);
@@ -2688,10 +2689,20 @@
   const myMoves = (uid, d) => S.moves.filter(m => m.user_id === uid && m.att_date === d).sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const inTransit = (uid, d) => { const m = myMoves(uid, d); return m.length && m[m.length - 1].kind === 'leave'; };
   const placeText = (mode, name) => `${(PLACES[mode] || mode || '').split(' / ')[0]}${name ? ' · ' + name : ''}`;
+  const FAR_M = 500;   // Check Out farther than this from the last place, without a site change, needs a reason
+  const distM = (a, b) => { const R = 6371000, t = x => x * Math.PI / 180, dLa = t(b.lat - a.lat), dLo = t(b.lng - a.lng);
+    const h = Math.sin(dLa / 2) ** 2 + Math.cos(t(a.lat)) * Math.cos(t(b.lat)) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+  function lastPlace(uid, d) {
+    const r = attRow(uid, d), mv = myMoves(uid, d).filter(m => m.kind === 'reach' && m.lat != null).pop();
+    if (mv) return { lat: mv.lat, lng: mv.lng, label: mv.place_name || 'नवीन साईट' };
+    return r && r.in_lat != null ? { lat: r.in_lat, lng: r.in_lng, label: r.place_name || 'Check In चं ठिकाण' } : null;
+  }
+  const outReviewTag = r => !r || !r.out_review ? '' : r.out_review === 'pending' ? ' <span class="badge b-pending">Out: मंजुरी बाकी</span>'
+    : r.out_review === 'approved' ? ' <span class="badge b-approved">Out: मंजूर</span>' : ` <span class="badge b-rejected" title="${esc(r.out_review_note || '')}">Out: नाकारलं</span>`;
 
   // one dialog for: in (check in), leave (going to another place), reach (reached), out (check out)
   function attActionDialog(kind) {
-    const T = { in: 'Check In / हजेरी लावा', leave: 'दुसऱ्या ठिकाणी जातोय / Leaving for work', reach: 'पोचलो / Reached', out: 'Check Out / निघताना' }[kind];
+    const T = { in: 'Check In / हजेरी लावा', leave: '🔄 साईट बदल / Site change', reach: 'नवीन साईटवर In / Reached', out: 'Check Out / निघताना' }[kind];
     const needPlace = kind === 'in' || kind === 'leave';
     const lastLeave = kind === 'reach' ? myMoves(S.me.id, today()).filter(m => m.kind === 'leave').pop() : null;
     const openItems = (kind === 'leave' || kind === 'out') ? (S.visitItems || []).filter(v => v.user_id === S.me.id && v.att_date === today() && !v.status) : [];
@@ -2700,23 +2711,27 @@
     const people = activePeople().filter(p => p.id !== S.me.id).map(p => `<option>${esc(realName(p) || p.email)}</option>`).join('');
     modal(T, `
       <form class="form" id="ciForm">
-        ${needPlace ? `<div class="field full"><label>${kind === 'leave' ? 'Going to / कुठे जाताय' : 'Where are you working from? / कुठून काम'}</label>
+        ${needPlace ? `<div class="field full"><label>${kind === 'leave' ? 'नवीन साईट / Going to' : 'Where are you working from? / कुठून काम'}</label>
           <div class="seg seg-col">${Object.entries(PLACES).map(([k, v], i) => `<label><input type="radio" name="place" value="${k}" ${i === (kind === 'leave' ? 1 : 0) ? 'checked' : ''}> ${esc(v)}</label>`).join('')}</div></div>
         ${ofcs ? `<div class="field full" data-show="office"><label>Which office? / कोणतं ऑफिस</label><select class="input" name="ofc"><option value="">Select…</option>${(C.OFFICES || []).map(o => `<option ${(S.profiles[S.me.id] || S.me).work_location === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>` : ''}
         <div class="field full" data-show="reg_office"><label>Which registration office? / कुठलं ऑफिस</label><select class="input" name="sro"><option value="">Select…</option>${sros}</select></div>
         <div class="field full" data-show="outside"><label>Place / site name / ठिकाण</label><input class="input" name="site" placeholder="e.g. Le Skylark site, bank, client's home"></div>
-        <div class="field" data-show="away"><label>Purpose / कामं <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="purpose" rows="2" placeholder="A-101 Kulkarni agreement&#10;B-202 Patil index copy"></textarea></div>
+        <div class="field" data-show="away"><label>${kind === 'leave' ? 'साईट बदलण्याचं कारण / कामं <span class="badge b-pending">Compulsory</span>' : 'Purpose / कामं'} <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="purpose" rows="2" placeholder="A-101 Kulkarni agreement&#10;B-202 Patil index copy"></textarea></div>
         <div class="field" data-show="away"><label>Work given by / कोणी काम सांगितलं</label><input class="input" name="assigned" list="ppl" placeholder="Name"><datalist id="ppl">${people}</datalist></div>`
         : lastLeave ? `<div class="notice full">Going to: <b>${esc(placeText(lastLeave.place_mode, lastLeave.place_name))}</b>${lastLeave.purpose ? ` · ${esc(lastLeave.purpose)}` : ''}</div>` : ''}
         ${kind === 'reach' ? `<div class="field full"><label>इथली कामं / कशासाठी आलात <span class="badge b-pending">Compulsory</span> <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="why" rows="3" placeholder="A-101 Kulkarni agreement&#10;B-202 Patil index copy">${lastLeave && lastLeave.purpose ? esc(lastLeave.purpose) : ''}</textarea></div>` : ''}
         ${openItems.length ? `<div class="field full visit-exit"><label>इथली कामं: डन की पेंडिंग? <span class="badge b-pending">Compulsory</span></label>
           ${openItems.map(it => `<div class="vi-row"><div class="vi-task">${esc(it.task)}${it.place_name ? ` <span class="muted">· ${esc(it.place_name)}</span>` : ''}</div>
             <div class="seg"><label><input type="radio" name="vi${it.id}" value="done"> ✅ डन</label><label><input type="radio" name="vi${it.id}" value="pending"> ⏳ पेंडिंग</label></div></div>`).join('')}</div>` : ''}
+        ${kind === 'out' ? `<div class="field full reason-box" id="outFar" hidden><div class="reason" id="outFarMsg"></div>
+          <label>दुसऱ्या ठिकाणाहून Out का करताय? / Reason and details <span class="badge b-pending">Compulsory</span></label>
+          <textarea class="input" name="oreason" rows="2" placeholder="उदा. SRO मधून थेट घरी, काम उशिरा संपलं"></textarea>
+          <div class="sub muted">हे Abhijeet Mohite सरांकडे मंजुरीसाठी जाईल.</div></div>` : ''}
         <div class="field full"><label>Live photo / लाईव्ह फोटो <span class="badge b-pending">Compulsory</span></label>
           <label class="file-drop"><input type="file" name="shot" accept="image/*" capture="user">
             <div class="big">📷 Tap to take photo now</div><div class="small">फोटोच्या खाली नाव, ठिकाण, वेळ आणि location आपोआप छापलं जाईल</div></label>
           <div class="ci-preview" id="ciPrev"></div></div>
-        <div class="form-actions"><button class="btn btn-gold" type="submit" disabled>${kind === 'out' ? '🏁 Check Out' : kind === 'leave' ? '🚶 Save & leave' : kind === 'reach' ? '📍 Save reached' : '✅ Check In'}</button></div>
+        <div class="form-actions"><button class="btn btn-gold" type="submit" disabled>${kind === 'out' ? '🏁 Check Out' : kind === 'leave' ? '🔄 Save site change' : kind === 'reach' ? '📍 In at new site' : '✅ Check In'}</button></div>
       </form>`, (w, close) => {
       const f = $('#ciForm', w), el = f.elements, sub = f.querySelector('button[type=submit]');
       let ready = null;
@@ -2742,6 +2757,12 @@
         const at = new Date(), addr = await reverseAddress(pos.lat, pos.lng);
         ready = { pos, at, addr };
         ready.file = await stampPhoto(raw, stampLines(at));
+        if (kind === 'out') {
+          const lp = lastPlace(S.me.id, today()), far = lp ? distM(lp, pos) : 0;
+          ready.far = far > FAR_M ? Math.round(far) : 0;
+          $('#outFar', w).hidden = !ready.far;
+          if (ready.far) $('#outFarMsg', w).textContent = `तुम्ही शेवटच्या ठिकाणापासून (${lp.label}) सुमारे ${(ready.far / 1000).toFixed(1)} km दूर आहात, आणि साईट बदल केलेला नाही.`;
+        }
         $('#ciPrev', w).innerHTML = `<img alt="Attendance photo" src="${URL.createObjectURL(ready.file)}">`;
         sub.disabled = false;
       };
@@ -2757,6 +2778,7 @@
         const away = needPlace && (mode() !== 'office' || kind === 'leave');
         if (away && (!el.purpose.value.trim() || !el.assigned.value.trim())) return toast('Fill purpose and who gave the work / कशासाठी आणि कोणी सांगितलं ते लिहा', 'err');
         if (kind === 'reach' && !el.why.value.trim()) return toast('इथली कामं लिहा, मगच फोटो सेव्ह होईल', 'err');
+        if (kind === 'out' && ready.far && !el.oreason.value.trim()) return toast('दुसऱ्या ठिकाणाहून Out का करताय ते लिहा', 'err');
         const vis = openItems.map(it => ({ id: it.id, status: (f.querySelector(`[name=vi${it.id}]:checked`) || {}).value }));
         if (vis.some(v => !v.status)) return toast('प्रत्येक कामाचं डन की पेंडिंग निवडा', 'err');
         busy(sub, async () => {
@@ -2774,6 +2796,10 @@
           const { error } = await call;
           if (error) return fail(error);
           if (ready.addr) await S.sb.rpc('att_set_address', { p_kind: kind, p_address: ready.addr }).then(() => {}, () => {});   // address for the Excel report
+          if (kind === 'out' && ready.far) {
+            const rr = await S.sb.rpc('att_out_review_request', { p_reason: el.oreason.value.trim(), p_distance_m: ready.far });
+            if (rr.error) toast('Out झालं, पण मंजुरीची विनंती गेली नाही: ' + rr.error.message, 'err');
+          }
           toast({ in: 'Checked in ✔ हजेरी लागली', leave: 'Saved ✔ प्रवास सुरू', reach: 'Reached ✔', out: 'Checked out ✔' }[kind], 'ok');
           close(); await loadData(); route();
         });
@@ -2807,8 +2833,8 @@
     else if (!r.check_out) {
       const tr = inTransit(S.me.id, today());
       state = `In: <b>${timeLabel(r.check_in)}</b>${wfhTag(r)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}${tr ? ' · <span class="badge b-pending">🚶 On the way</span>' : ''}`;
-      btn = `<div class="att-btns">${tr ? '<button class="btn btn-gold att-big" data-punch="reach">📍 Reached / पोचलो</button>'
-        : '<button class="btn btn-ghost att-big" data-punch="leave">🚶 Going to other place / दुसरीकडे जातोय</button>'}
+      btn = `<div class="att-btns">${tr ? '<button class="btn btn-gold att-big" data-punch="reach">📍 नवीन साईटवर In / Reached</button>'
+        : '<button class="btn btn-ghost att-big" data-punch="leave">🔄 साईट बदल / Site change</button>'}
         <button class="btn btn-dark att-big" data-punch="out">🏁 Check Out / निघताना</button></div>`; }
     else state = `In <b>${timeLabel(r.check_in)}</b>${wfhTag(r)} · Out <b>${timeLabel(r.check_out)}</b> · ${hrsLabel(hoursOf(r))} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}`;
     const ev = r && r.check_in ? dayLog(S.me.id, today()) : [];
@@ -2862,6 +2888,23 @@
       toast('विनंती पाठवली ✔ Admin मंजूर करेल', 'ok'); await loadData(); route();
     }); });
   }
+  // Check Outs from another place, waiting for the owner's / Admin's OK
+  function outApprovalsHTML() {
+    const pend = S.attendance.filter(r => r.out_review === 'pending').sort((a, b) => b.att_date.localeCompare(a.att_date));
+    if (!pend.length) return '';
+    return `<div class="card ho-wait"><div class="card-head"><h3>दुसऱ्या ठिकाणाहून Out · मंजुरी (${pend.length})</h3></div>
+      ${pend.map(r => `<div class="ho-row"><div><b>${esc(personName(r.user_id))}</b> · ${esc(fmtDate(r.att_date))} · In ${timeLabel(r.check_in)} ${esc(r.place_name || '')} → Out ${timeLabel(r.check_out)}${r.out_distance_m ? ` · सुमारे ${(r.out_distance_m / 1000).toFixed(1)} km दूर` : ''}
+        <div class="sub">${r.out_address ? '📍 ' + esc(r.out_address) + ' · ' : ''}कारण: ${esc(r.out_reason || '')}</div>
+        ${r.out_photo_path ? `<button class="btn btn-ghost btn-sm" data-attphoto="${esc(r.out_photo_path)}">📷 Out फोटो</button>` : ''}</div>
+        <div class="ho-btns"><button class="btn btn-green btn-sm" data-orok="${r.id}">✔ Approve</button><button class="btn btn-ghost btn-sm" data-orno="${r.id}">✖ Reject</button></div></div>`).join('')}</div>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-orok],[data-orno]'); if (!b) return;
+    const ok = !!b.dataset.orok, id = Number(b.dataset.orok || b.dataset.orno);
+    let note = null;
+    if (!ok) { note = prompt('नाकारण्याचं कारण लिहा / Reason'); if (note === null) return; if (!note.trim()) return toast('कारण लिहा', 'err'); }
+    busy(b, async () => { const { error } = await S.sb.rpc('att_out_review_decide', { p_id: id, p_ok: ok, p_note: note }); if (error) return fail(error); toast(ok ? 'मंजूर ✔' : 'नाकारलं', 'ok'); await loadData(); route(); });
+  });
   function adminWeeklyOffHTML() {
     const ppl = activePeople(), pend = ppl.filter(p => p.weekly_off_requested !== null && p.weekly_off_requested !== undefined);
     return `${pend.length ? `<h3 style="margin:0 0 8px">Requests / विनंत्या (${pend.length})</h3><div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>Name</th><th>Now</th><th>Wants</th><th></th></tr></thead><tbody>
@@ -2967,6 +3010,7 @@
       }
     };
     if (!S.statMissing) { $('#view').insertAdjacentHTML('afterbegin', handoverCardHTML()); bindReports(); }
+    $('#view').insertAdjacentHTML('afterbegin', outApprovalsHTML());
     $('#view').onclick = e => {
       if (punchClick(e) || handoverClick(e)) return;
       const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); return; }
