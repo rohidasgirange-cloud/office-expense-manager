@@ -2209,7 +2209,7 @@
     const catList = (C.ASSET_CATEGORIES || []).slice(); if (a && a.category && !catList.includes(a.category)) catList.push(a.category);
     const cats = catList.map(c => `<option ${a && a.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
     const v = k => esc(a && a[k] != null ? a[k] : '');
-    const people = S.profileList.filter(p => p.active).map(p => `<option value="${p.id}" ${a && a.holder_user === p.id ? 'selected' : ''}>${esc(realName(p) || p.email)}</option>`).join('');
+    const people = S.profileList.filter(p => p.active).map(p => `<option value="${p.id}" ${(a ? a.holder_user : S.me.id) === p.id ? 'selected' : ''}>${esc(realName(p) || p.email)}</option>`).join('');
     return `<form class="form" id="asForm" autocomplete="off">
       <div class="field full"><label>Product / वस्तू निवडा <span class="req">*</span></label><select class="input" name="category" required><option value="">Select…</option>${cats}</select></div>
       <div class="as-more" id="asMore" ${a ? '' : 'hidden'}>
