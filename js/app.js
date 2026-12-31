@@ -2233,7 +2233,7 @@
         <div class="field" data-ht="employee"><label>Employee</label><select class="input" name="holder_user">${people}</select></div>
         <div class="field" data-ht="site"><label>Site / office name</label><input class="input" name="site_name" value="${esc(a ? a.site_name || '' : '')}" placeholder="e.g. Le Skylark site office" list="siteList"><datalist id="siteList">${[...new Set(S.assets.map(x => x.site_name).filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</datalist></div>
         ${a ? `<div class="field"><label>Status</label><select class="input" name="status">${['active', 'returned', 'lost', 'damaged'].map(s => `<option value="${s}" ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>` : ''}` : ''}
-      ${a ? '' : `<div class="field full"><label>Photo / फोटो <span class="badge b-pending">Compulsory</span></label>
+      ${a ? '' : `<div class="field full"><label>Photo / फोटो <span class="badge b-pending" id="asPhotoReq">Compulsory</span></label>
         <label class="file-drop"><input type="file" name="photo" accept="image/*"><div class="big">📷 Take a photo or choose from gallery</div></label>
         <div class="file-preview" id="asPrev"></div></div>`}
       <div class="field full"><label>Note / टीप</label><input class="input" name="note" value="${esc(a ? a.note || '' : '')}"></div>
@@ -2269,6 +2269,7 @@
       $('[data-req=mobile]', f).hidden = k !== 'sim';
       el.asset_name.placeholder = { laptop: 'e.g. Dell Latitude 3420', mobile: 'e.g. Redmi 12', sim: 'e.g. Office SIM 1', other: 'वस्तूचं नाव' }[k] || 'e.g. HP LaserJet';
       if (!a && k === 'sim' && !el.asset_name.value) el.asset_name.value = 'SIM card';
+      const pr = $('#asPhotoReq', root); if (pr) { pr.textContent = k === 'sim' ? 'Optional / ऐच्छिक' : 'Compulsory'; pr.className = 'badge ' + (k === 'sim' ? 'b-nobill' : 'b-pending'); }
     };
     el.category.addEventListener('change', syncKind); syncKind();
     if (el.photo) el.photo.addEventListener('change', () => { const p = el.photo.files[0]; $('#asPrev', root).innerHTML = p ? `<img alt="" src="${URL.createObjectURL(p)}"><div><b>${esc(p.name)}</b></div>` : ''; });
@@ -2295,9 +2296,9 @@
       } else Object.assign(row, { holder_type: 'employee', holder_user: S.me.id, site_name: null });
       if (!row.asset_name) return toast('Type the item name', 'err');
       let photo = el.photo ? el.photo.files[0] : null;
-      if (!a && !photo) return toast('Photo is compulsory / फोटो टाका', 'err');
+      if (!a && !photo && k !== 'sim') return toast('Photo is compulsory / फोटो टाका', 'err');   // SIM: photo optional
       busy(f.querySelector('button[type=submit]'), async () => {
-        if (!a) {
+        if (!a && photo) {
           photo = await compressImage(photo);
           const up = await putFile(`${row.holder_user || S.me.id}/${Date.now()}-asset-${photo.name.replace(/[^\w.\-]+/g, '_').slice(-50)}`, photo);
           if (up.error) return fail(up.error);
@@ -2318,7 +2319,7 @@
     const table = rows => `<div class="table-wrap"><table><thead><tr><th>Item</th><th>Type</th><th>Serial</th><th class="num">Qty</th>${admin ? '<th>Where</th>' : ''}<th>Status</th><th></th></tr></thead>
       <tbody>${rows.map(a => `<tr><td><b>${esc(a.asset_name)}</b>${assetDetails(a) ? `<div class="sub muted">${esc(assetDetails(a))}</div>` : ''}${a.condition ? `<div class="sub muted">${esc(a.condition)}</div>` : ''}</td><td>${esc(a.category || '')}</td><td>${esc(a.serial_no || '')}</td>
         <td class="num">${a.qty}</td>${admin ? `<td>${esc(holderText(a))}</td>` : ''}<td>${asBadge(a.status)}</td>
-        <td><button class="btn btn-ghost btn-sm" data-asphoto="${esc(a.photo_path)}">📷</button> ${admin ? `<button class="btn btn-dark btn-sm" data-asedit="${a.id}">Edit</button>` : ''}</td></tr>`).join('') || emptyRow(admin ? 7 : 6, 'No assets yet')}</tbody></table></div>`;
+        <td>${a.photo_path ? `<button class="btn btn-ghost btn-sm" data-asphoto="${esc(a.photo_path)}">📷</button> ` : ''}${admin ? `<button class="btn btn-dark btn-sm" data-asedit="${a.id}">Edit</button>` : ''}</td></tr>`).join('') || emptyRow(admin ? 7 : 6, 'No assets yet')}</tbody></table></div>`;
     let groups = '';
     if (admin) {
       const by = {};
