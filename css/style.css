@@ -650,7 +650,9 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
   .dash-first .dash-att2 { margin-bottom: 10px; }
   .my-strip { display: block; margin-top: auto; margin-bottom: 36px; }
   .ms-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 8px 10px; box-shadow: var(--shadow); }
-  .ms-row { display: grid; grid-template-columns: 1.5fr .9fr .9fr .8fr 1.1fr; align-items: center; gap: 4px; font-size: 12.5px; }
+  /* both rows share exactly the same column widths so each value sits right under its heading */
+  .ms-row { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.85fr) minmax(0,1.05fr); align-items: center; column-gap: 6px; font-size: 12px; }
+  .ms-row > * { min-width: 0; white-space: nowrap; text-align: left; justify-self: start; }
   .ms-h { font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
   .ms-name { display: flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; font: inherit; color: var(--brown-800); cursor: pointer; min-width: 0; text-align: left; }
   .ms-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ms-name i { font-style: normal; color: var(--gold); font-size: 11px; transition: transform .2s; }
