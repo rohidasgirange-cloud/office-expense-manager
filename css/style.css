@@ -684,3 +684,8 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 .as-tbl.xl thead th { background: #f3efff; color: #4c1d95; font-size: 11.5px; position: sticky; top: 0; }
 .as-tbl.xl tbody tr:nth-child(even) td { background: #faf8ff; }
 .as-tbl.xl td:first-child, .as-tbl.xl th:first-child { text-align: center; color: var(--muted); font-weight: 600; width: 40px; }
+
+/* asset handovers waiting for my acceptance */
+.ho-wait { border-left: 4px solid var(--gold); }
+.ho-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ho-row:first-of-type { border-top: 0; } .ho-btns { display: flex; gap: 6px; flex-wrap: wrap; }

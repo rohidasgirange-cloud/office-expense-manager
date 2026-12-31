@@ -125,6 +125,7 @@
     try {
       await S.sb.rpc('leave_expire').then(() => {}, () => {});
       const [st, as, lv] = await Promise.all([fetchAll('stationery_requests', [['id', false]]), fetchAll('company_assets', [['id', false]]), fetchAll('leave_requests', [['id', false]])]);
+      try { const ho = await S.sb.rpc('my_handovers'); S.handovers = ho.error ? [] : (ho.data || []); } catch (eH) { S.handovers = []; }
       S.stationery = st; S.assets = as; S.leaves = lv; S.statMissing = false;
       try { const { data: nt } = await S.sb.from('notifications').select('*').order('id', { ascending: false }).range(0, 49); S.notes = nt || []; } catch (e2) { S.notes = []; }
     } catch (err) { S.stationery = []; S.assets = []; S.leaves = []; S.statMissing = true; console.warn('stationery/assets not ready', err); }
@@ -2201,8 +2202,17 @@
   // =====================================================================
   //  COMPANY ASSETS / कंपनीच्या वस्तू
   // =====================================================================
-  const asBadge = s => `<span class="badge b-${{ active: 'approved', returned: 'type', lost: 'rejected', damaged: 'due' }[s] || 'type'}">${esc({ active: 'With holder', returned: 'Returned', lost: 'Lost', damaged: 'Damaged' }[s] || s)}</span>`;
-  const holderText = a => a.holder_type === 'site' ? `📍 ${a.site_name || ''}` : `👤 ${personName(a.holder_user)}`;
+  const asBadge = s => `<span class="badge b-${{ active: 'approved', available: 'pending', returned: 'type', lost: 'rejected', damaged: 'due' }[s] || 'type'}">${esc({ active: 'With holder', available: 'With company', returned: 'Returned', lost: 'Lost', damaged: 'Damaged' }[s] || s)}</span>`;
+  const holderText = a => a.status === 'available' || (!a.holder_user && a.holder_type !== 'site') ? '🏢 Company / कंपनीकडे' : a.holder_type === 'site' ? `📍 ${a.site_name || ''}` : `👤 ${personName(a.holder_user)}`;
+  const hoPending = id => (S.handovers || []).find(h => h.asset_id === id && h.status === 'pending');
+  const hoTo = h => h.to_user ? personName(h.to_user) : 'Company / Admin';
+  // the Return / Handover cell: a button for the holder (or Admin), or where a pending handover stands
+  function hoCell(a) {
+    const h = hoPending(a.id);
+    if (h) return `<span class="badge b-pending">⏳ ${esc(hoTo(h))} कडे स्वीकृती बाकी</span>`;
+    const can = isAdmin() ? ['active', 'returned'].includes(a.status) : a.holder_user === S.me.id && a.status === 'active';
+    return can ? `<button class="btn btn-gold btn-sm" data-ashand="${a.id}">↩ Return / Handover</button>` : '';
+  }
 
   function assetForm(a) {
     const admin = isAdmin();
@@ -2317,10 +2327,10 @@
     if (S.statMissing) { $('#view').innerHTML = '<div class="card setup"><h3>Setup pending</h3><p>Supabase मध्ये <code>stationery-assets.sql</code> एकदा Run करा.</p></div>'; return; }
     const list = admin ? S.assets : S.assets.filter(a => a.holder_user === S.me.id);
     const yn = v => v === true ? 'Yes' : v === false ? 'No' : '—';
-    const table = rows => `<div class="table-wrap"><table class="as-tbl xl"><thead><tr><th class="num">Sr.</th><th>Item</th><th>Type</th><th>Company</th><th>Model</th><th>Mobile no.</th><th>Serial / IMEI</th><th>Charger</th><th>Mouse</th><th>Condition</th><th class="num">Qty</th><th class="num">Price</th>${admin ? '<th>Where</th>' : ''}<th>Status</th><th></th></tr></thead>
+    const table = rows => `<div class="table-wrap"><table class="as-tbl xl"><thead><tr><th class="num">Sr.</th><th>Item</th><th>Type</th><th>Company</th><th>Model</th><th>Mobile no.</th><th>Serial / IMEI</th><th>Charger</th><th>Mouse</th><th>Condition</th><th class="num">Qty</th><th class="num">Price</th>${admin ? '<th>Where</th>' : ''}<th>Status</th><th>Return / Handover</th><th></th></tr></thead>
       <tbody>${rows.map((a, i) => `<tr><td class="num">${i + 1}</td><td><b>${esc(a.asset_name)}</b></td><td>${esc(a.category || '')}</td><td>${esc(a.company_name || '—')}</td><td>${esc(a.model_no || '—')}</td><td>${esc(a.mobile_no || '—')}</td><td>${esc(a.serial_no || '—')}</td>
-        <td>${yn(a.with_charger)}</td><td>${yn(a.with_mouse)}</td><td>${esc(a.condition || '—')}</td><td class="num">${a.qty}</td><td class="num">${a.price ? inr(a.price) : '—'}</td>${admin ? `<td>${esc(holderText(a))}</td>` : ''}<td>${asBadge(a.status)}</td>
-        <td>${a.photo_path ? `<button class="btn btn-ghost btn-sm" data-asphoto="${esc(a.photo_path)}">📷</button> ` : ''}${admin ? `<button class="btn btn-dark btn-sm" data-asedit="${a.id}">Edit</button>` : ''}</td></tr>`).join('') || emptyRow(admin ? 15 : 14, 'No assets yet')}</tbody></table></div>`;
+        <td>${yn(a.with_charger)}</td><td>${yn(a.with_mouse)}</td><td>${esc(a.condition || '—')}</td><td class="num">${a.qty}</td><td class="num">${a.price ? inr(a.price) : '—'}</td>${admin ? `<td>${esc(holderText(a))}</td>` : ''}<td>${asBadge(a.status)}</td><td>${hoCell(a)}</td>
+        <td>${a.photo_path ? `<button class="btn btn-ghost btn-sm" data-asphoto="${esc(a.photo_path)}">📷</button> ` : ''}${admin ? `<button class="btn btn-dark btn-sm" data-asedit="${a.id}">Edit</button>` : ''}</td></tr>`).join('') || emptyRow(admin ? 16 : 15, 'No assets yet')}</tbody></table></div>`;
     let groups = '';
     if (admin) {
       const by = {};
@@ -2329,13 +2339,76 @@
     }
     $('#view').innerHTML = `
       <div class="card" style="max-width:860px"><div class="card-head"><h3>${admin ? 'Add asset (employee or site)' : 'Add an item I have / माझ्याकडची वस्तू'}</h3></div>${assetForm(null)}</div>
-      ${admin ? (groups || '<div class="card"><div class="empty">No assets yet</div></div>') : `<div class="card"><div class="card-head"><h3>My assets / माझ्याकडच्या वस्तू</h3></div>${table(list)}</div>`}`;
+      ${hoWaitingHTML()}
+      ${admin ? (groups || '<div class="card"><div class="empty">No assets yet</div></div>') : `<div class="card"><div class="card-head"><h3>My assets / माझ्याकडच्या वस्तू</h3></div>${table(list)}</div>`}
+      ${hoHistoryHTML()}`;
     bindAssetForm($('#view'), null);
     $('#view').onclick = e => {
       const ph = e.target.closest('[data-asphoto]'); if (ph) return openBill(ph.dataset.asphoto);
       const ed = e.target.closest('[data-asedit]');
-      if (ed) { const a = S.assets.find(x => String(x.id) === ed.dataset.asedit); modal(`Edit · ${a.asset_name}`, assetForm(a), (w, close) => bindAssetForm(w, a, close)); }
+      if (ed) { const a = S.assets.find(x => String(x.id) === ed.dataset.asedit); modal(`Edit · ${a.asset_name}`, assetForm(a), (w, close) => bindAssetForm(w, a, close)); return; }
+      const hb = e.target.closest('[data-ashand]'); if (hb) return handoverDialog(S.assets.find(x => String(x.id) === hb.dataset.ashand));
+      const ok = e.target.closest('[data-hook]'); if (ok) return decideHandover(+ok.dataset.hook, true, ok);
+      const no = e.target.closest('[data-hono]'); if (no) return decideHandover(+no.dataset.hono, false, no);
+      const cx = e.target.closest('[data-hocancel]'); if (cx) return decideHandover(+cx.dataset.hocancel, false, cx, true);
     };
+  }
+
+  // handovers I have to accept (to me, or back to the company for Admin)
+  function hoWaitingHTML() {
+    const mine = (S.handovers || []).filter(h => h.status === 'pending' && (h.to_user === S.me.id || (!h.to_user && isAdmin())));
+    if (!mine.length) return '';
+    return `<div class="card ho-wait"><div class="card-head"><h3>स्वीकारायच्या वस्तू / To accept</h3><span class="hint">${mine.length}</span></div>
+      ${mine.map(h => `<div class="ho-row"><div><b>${esc(h.asset_name)}</b> <span class="muted">${esc(h.category || '')}</span>
+        <div class="sub">${esc(personName(h.from_user || h.created_by))} → ${esc(hoTo(h))} · ${fmtDate(String(h.created_at).slice(0, 10))}${h.note ? ' · ' + esc(h.note) : ''}</div></div>
+        <div class="ho-btns"><button class="btn btn-green btn-sm" data-hook="${h.id}">✔ Accept / मिळाली</button><button class="btn btn-ghost btn-sm" data-hono="${h.id}">✖ Reject</button></div></div>`).join('')}</div>`;
+  }
+  // every Return / Handover I am part of, with its acceptance status
+  function hoHistoryHTML() {
+    const list = (S.handovers || []).slice(0, 50);
+    if (!list.length) return '';
+    const st = h => h.status === 'pending' ? `<span class="badge b-pending">⏳ ${esc(hoTo(h))} कडे स्वीकृती बाकी</span>`
+      : h.status === 'accepted' ? `<span class="badge b-approved">✔ ${h.to_user ? 'स्वीकारली' : 'परत घेतली'} · ${esc(personName(h.decided_by))} · ${fmtDate(String(h.decided_at).slice(0, 10))}</span>`
+      : h.status === 'rejected' ? `<span class="badge b-rejected">✖ नाकारली${h.reply_note ? ': ' + esc(h.reply_note) : ''}</span>` : '<span class="badge b-type">रद्द</span>';
+    return `<div class="card"><div class="card-head"><h3>Return / Handover history</h3></div><div class="table-wrap"><table class="as-tbl xl"><thead><tr><th class="num">Sr.</th><th>Item</th><th>From</th><th>To</th><th>Date</th><th>Note</th><th>Status</th><th></th></tr></thead>
+      <tbody>${list.map((h, i) => `<tr><td class="num">${i + 1}</td><td><b>${esc(h.asset_name)}</b></td><td>${esc(personName(h.from_user || h.created_by))}</td><td>${esc(hoTo(h))}</td><td>${fmtDate(String(h.created_at).slice(0, 10))}</td><td>${esc(h.note || '')}</td><td>${st(h)}</td>
+        <td>${h.status === 'pending' && (h.created_by === S.me.id || isAdmin()) && !(h.to_user === S.me.id || (!h.to_user && isAdmin())) ? `<button class="btn btn-ghost btn-sm" data-hocancel="${h.id}">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+  }
+  function handoverDialog(a) {
+    if (!a) return;
+    const others = activePeople().filter(p => p.id !== a.holder_user).map(p => `<option value="${p.id}">${esc(realName(p) || p.email)}</option>`).join('');
+    modal(`Return / Handover · ${a.asset_name}`, `<form class="form" id="hoForm">
+        <div class="field full"><label>कोणाला द्यायची? / Give to</label>
+          <div class="seg seg-col"><label><input type="radio" name="to" value="company" checked> 🏢 कंपनीला परत (Return to company / Admin)</label>
+          <label><input type="radio" name="to" value="person"> 👤 दुसऱ्या कर्मचाऱ्याला (Handover to a colleague)</label></div></div>
+        <div class="field full" data-hop hidden><label>Employee</label><select class="input" name="person"><option value="">Select…</option>${others}</select></div>
+        <div class="field full"><label>Note / टीप (optional)</label><input class="input" name="note" placeholder="उदा. charger सकट दिला"></div>
+        <div class="muted full">घेणाऱ्याने Accept केल्यावरच वस्तू त्याच्या नावावर जाते. तोपर्यंत ती तुमच्याच नावावर राहते.</div>
+        <div class="form-actions"><button class="btn btn-gold" type="submit">Send / पाठवा</button></div></form>`, (w, close) => {
+      const f = $('#hoForm', w), el = f.elements;
+      const sync = () => { $('[data-hop]', f).hidden = (f.querySelector('[name=to]:checked') || {}).value !== 'person'; };
+      $$('[name=to]', f).forEach(r => r.addEventListener('change', sync));
+      f.addEventListener('submit', e => {
+        e.preventDefault();
+        const person = (f.querySelector('[name=to]:checked') || {}).value === 'person';
+        if (person && !el.person.value) return toast('Employee निवडा', 'err');
+        busy(f.querySelector('button[type=submit]'), async () => {
+          const { error } = await S.sb.rpc('asset_handover_start', { p_asset: a.id, p_to: person ? el.person.value : null, p_note: el.note.value.trim() || null });
+          if (error) return fail(error);
+          toast(person ? 'पाठवलं ✔ घेणाऱ्याने Accept केल्यावर वस्तू त्याच्या नावावर जाईल' : (isAdmin() ? 'कंपनीकडे परत घेतली ✔' : 'पाठवलं ✔ Admin ने Accept केल्यावर वस्तू परत गेली असं दिसेल'), 'ok');
+          close(); await loadData(); route();
+        });
+      });
+    });
+  }
+  async function decideHandover(id, ok, btn, cancel) {
+    let note = null;
+    if (!ok && !cancel) { note = prompt('नाकारण्याचं कारण लिहा / Reason'); if (note === null) return; if (!note.trim()) return toast('कारण लिहा', 'err'); }
+    busy(btn, async () => {
+      const { error } = await S.sb.rpc('asset_handover_decide', { p_id: id, p_ok: ok, p_note: note });
+      if (error) return fail(error);
+      toast(ok ? 'Accepted ✔ स्वीकारली' : cancel ? 'Cancelled' : 'Rejected', 'ok'); await loadData(); route();
+    });
   }
 
   // =====================================================================
