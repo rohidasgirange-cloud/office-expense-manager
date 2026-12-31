@@ -689,3 +689,7 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 .ho-wait { border-left: 4px solid var(--gold); }
 .ho-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .ho-row:first-of-type { border-top: 0; } .ho-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* details change requests */
+.ep-req { padding: 10px 0; border-top: 1px solid var(--line); } .ep-req:first-of-type { border-top: 0; }
+.ep-req-h { margin-bottom: 6px; }

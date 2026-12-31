@@ -137,6 +137,7 @@
       const [nb, nr] = await Promise.all([fetchAll('notices', [['id', false]]), fetchAll('notice_reads', [['notice_id', false]])]);
       S.notices = nb; S.noticeReads = nr; S.nbMissing = false;
     } catch (err) { S.notices = []; S.noticeReads = []; S.nbMissing = true; console.warn('notice board not ready', err); }
+    try { S.epChanges = await fetchAll('employee_profile_changes', [['id', false]]); } catch (eC) { S.epChanges = []; }
     try { S.empProfiles = await fetchAll('employee_profiles', [['user_id', true]]); S.epMissing = false; }
     catch (err) { S.empProfiles = []; S.epMissing = true; console.warn('employee profile not ready', err); }
     try { S.visitItems = S.attMissing ? [] : await fetchAll('visit_items', [['id', true]]); } catch (e4) { S.visitItems = []; }
@@ -695,7 +696,7 @@
       <div class="field full muted" style="font-size:12.5px">ही माहिती फक्त तुम्हाला आणि Admin ला दिसते. कागदपत्रं खाजगी ठिकाणी ठेवली जातात.</div>
       <div class="form-actions"><button class="btn btn-gold" type="submit">Save / सेव्ह करा</button></div></form>`;
   }
-  function bindProfileForm(uid, done) {
+  function bindProfileForm(uid, done, asRequest) {
     const f = $('#epForm'); if (!f) return;
     $$('[data-doc]', f).forEach(b => b.onclick = () => openDoc(epOf(uid)[b.dataset.doc]));
     let photoBlob = null;
@@ -731,6 +732,17 @@
         row[col] = path;
       }
       const ex = epOf(uid);
+      if (asRequest) {
+        // only the fields that really changed go to Admin for approval
+        const diff = {};
+        Object.keys(row).forEach(k => { if (k !== 'user_id' && String(row[k] ?? '') !== String((ex || {})[k] ?? '')) diff[k] = row[k]; });
+        if (el.work_location && el.work_location.value !== ((S.profiles[uid] || {}).work_location || '')) diff.work_location = el.work_location.value;
+        if (!Object.keys(diff).length) return toast('काहीच बदल केलेला नाही', 'err');
+        const { error: rq } = await S.sb.rpc('ep_change_request', { p_data: diff });
+        if (rq) return fail(rq);
+        await loadData(); toast('विनंती पाठवली ✔ Admin ने मंजूर केल्यावर माहिती बदलेल', 'ok');
+        return done ? done() : route();
+      }
       const save = r => ex ? S.sb.from('employee_profiles').update(r).eq('user_id', uid) : S.sb.from('employee_profiles').insert(r);
       const { error } = await save(row);
       if (!error && el.work_location && el.work_location.value !== ((S.profiles[uid] || {}).work_location || '')) {
@@ -760,22 +772,61 @@
     bindProfileForm(S.me.id, () => { if (epDone(S.me.id)) { w.remove(); route(); popupNotices(); } else { w.remove(); profileFirst(); } });
     return true;
   }
+  const EP_LABELS = { full_name: 'नाव', dob: 'जन्मतारीख', mobile: 'मोबाईल', alt_mobile: 'दुसरा मोबाईल', blood_group: 'ब्लड ग्रुप', pan_no: 'PAN', aadhaar_no: 'आधार', email: 'ईमेल', address: 'पत्ता', joining_date: 'जॉइनिंग तारीख',
+    emergency_name: 'इमर्जन्सी नाव', emergency_relation: 'नातं', emergency_mobile: 'इमर्जन्सी नंबर', pan_doc_path: 'PAN कॉपी', aadhaar_doc_path: 'आधार पुढची बाजू', aadhaar_back_path: 'आधार मागची बाजू', photo_path: 'फोटो', work_location: 'कामाचं ठिकाण' };
+  // one change request as a table: field, old, new
+  function epDiffHTML(c) {
+    const e = epOf(c.user_id) || {}, p = S.profiles[c.user_id] || {};
+    const isDoc = k => /_path$/.test(k);
+    const v = (k, x) => isDoc(k) ? (x ? `<button class="btn btn-ghost btn-sm" type="button" data-vdoc="${esc(x)}">📄 पाहा</button>` : '—') : esc(x || '—');
+    return `<div class="table-wrap"><table class="as-tbl xl"><thead><tr><th>माहिती</th><th>आधी</th><th>नवीन</th></tr></thead><tbody>
+      ${Object.keys(c.data || {}).map(k => `<tr><td>${esc(EP_LABELS[k] || k)}</td><td>${v(k, k === 'work_location' ? p.work_location : e[k])}</td><td><b>${v(k, c.data[k])}</b></td></tr>`).join('')}</tbody></table></div>`;
+  }
   function myProfile(uid) {
+    if (epDone(uid) && !isAdmin()) return myProfileView(uid);
     setTitle('My details / माझी माहिती', 'फक्त तुम्ही आणि Admin पाहू शकता');
     $('#view').innerHTML = `${epDone(uid) ? '<div class="notice att-strip">✔ तुमची माहिती पूर्ण आहे.</div>' : '<div class="notice att-strip" style="border-color:#f59e0b">⚠ ही माहिती पूर्ण केल्याशिवाय हजेरी लागणार नाही, आणि रजा, खर्च किंवा स्टेशनरी अर्ज करता येणार नाही.</div>'}
       <div class="card" style="max-width:820px"><div class="card-head"><h3>माझी माहिती</h3>${epOf(uid) ? '<button class="btn btn-ghost btn-sm" id="myEpView2">👁 भरलेली माहिती आणि कागदपत्रं पाहा</button>' : ''}</div>${profileFormHTML(uid)}</div>`;
     bindProfileForm(uid);
     const v2 = $('#myEpView2'); if (v2) v2.onclick = () => epViewModal(uid);
   }
+  function myProfileView(uid) {
+    setTitle('My details / माझी माहिती', 'फक्त तुम्ही आणि Admin पाहू शकता');
+    const mine = (S.epChanges || []).filter(c => c.user_id === uid);
+    const pend = mine.find(c => c.status === 'pending'), last = mine.find(c => c.status !== 'pending' && c.status !== 'cancelled');
+    $('#view').innerHTML = `<div class="card" style="max-width:820px">${epViewHTML(uid)}</div>
+      <div class="card" style="max-width:820px"><div class="card-head"><h3>माहितीत बदल / Change my details</h3></div>
+        ${pend ? `<div class="notice" style="margin-bottom:10px">⏳ तुमची बदलाची विनंती (${fmtDate(String(pend.created_at).slice(0, 10))}) Admin कडे मंजुरीसाठी बाकी आहे.</div>${epDiffHTML(pend)}
+          <div class="form-actions"><button class="btn btn-ghost btn-sm" type="button" id="epCancel">विनंती रद्द करा</button></div>`
+        : `<p class="muted" style="margin:0 0 10px">माहिती एकदा भरल्यानंतर बदलण्यासाठी Admin ची मंजुरी लागते. बदल करून विनंती पाठवा; Admin ने मंजूर केल्यावर नवी माहिती सेव्ह होईल.</p>
+          ${last ? `<div class="sub" style="margin-bottom:10px">शेवटची विनंती: ${last.status === 'approved' ? '<span class="badge b-approved">✔ मंजूर</span>' : `<span class="badge b-rejected">✖ नाकारली</span> ${esc(last.reject_note || '')}`} · ${fmtDate(String(last.decided_at || last.created_at).slice(0, 10))}</div>` : ''}
+          <button class="btn btn-gold" type="button" id="epReq">✏️ बदलाची विनंती / Request a change</button>`}</div>`;
+    $$('[data-vdoc]').forEach(b => b.onclick = () => openDoc(b.dataset.vdoc));
+    const rq = $('#epReq'); if (rq) rq.onclick = () => modal('माहितीत बदल · Admin च्या मंजुरीसाठी', profileFormHTML(uid).replace('Save / सेव्ह करा', 'Send for approval / मंजुरीसाठी पाठवा'), (w, close) => bindProfileForm(uid, () => { close(); route(); }, true));
+    const cx = $('#epCancel'); if (cx) cx.onclick = e => busy(e.currentTarget, async () => { const { error } = await S.sb.rpc('ep_change_decide', { p_id: pend.id, p_ok: false, p_note: null }); if (error) return fail(error); await loadData(); route(); });
+  }
+  // Admin: pending change requests on Team details
+  function epRequestsHTML() {
+    const pend = (S.epChanges || []).filter(c => c.status === 'pending');
+    if (!pend.length) return '';
+    return `<div class="card ho-wait"><div class="card-head"><h3>माहिती बदलाच्या विनंत्या / Change requests (${pend.length})</h3></div>
+      ${pend.map(c => `<div class="ep-req"><div class="ep-req-h"><b>${esc(personName(c.user_id))}</b> <span class="muted">${fmtDate(String(c.created_at).slice(0, 10))}</span></div>${epDiffHTML(c)}
+        <div class="form-actions"><button class="btn btn-ghost btn-sm" data-epno="${c.id}">✖ Reject</button><button class="btn btn-green btn-sm" data-epok="${c.id}">✔ Approve</button></div></div>`).join('')}</div>`;
+  }
+  async function decideEpChange(id, ok, btn) {
+    let note = null;
+    if (!ok) { note = prompt('नाकारण्याचं कारण लिहा / Reason'); if (note === null) return; if (!note.trim()) return toast('कारण लिहा', 'err'); }
+    busy(btn, async () => { const { error } = await S.sb.rpc('ep_change_decide', { p_id: id, p_ok: ok, p_note: note }); if (error) return fail(error); toast(ok ? 'मंजूर ✔ नवी माहिती सेव्ह झाली' : 'नाकारली', 'ok'); await loadData(); route(); });
+  }
   function epEditModal(uid) {
     modal(`${personName(uid)} · माहिती भरा / बदला`, profileFormHTML(uid), (w, close) => bindProfileForm(uid, () => { close(); route(); }));
   }
   // full details of one person with their photo and documents (Admin, or the person themselves)
-  function epViewModal(uid) {
+  function epViewHTML(uid, actions) {
     const e = epOf(uid) || {}, p = S.profiles[uid] || {};
     const row = (l, v) => `<dt>${esc(l)}</dt><dd>${v ? esc(v) : '<span class="muted">—</span>'}</dd>`;
     const doc = (col, label) => e[col] ? `<button class="btn btn-ghost btn-sm" type="button" data-vdoc="${esc(e[col])}">📄 ${esc(label)}</button>` : `<span class="badge b-rejected">${esc(label)} नाही</span>`;
-    modal(`${e.full_name || realName(p) || p.email} · माहिती`, `
+    return `
       <div class="ep-view">
         <div class="ep-view-top">${S.photoUrl && S.photoUrl[uid] ? `<img class="ep-view-ph" alt="" src="${esc(S.photoUrl[uid])}">` : `<div class="ep-view-ph none">👤</div>`}
           <div><h3>${esc(e.full_name || realName(p) || p.email)}</h3><div class="sub muted">${esc(p.email || '')} · ${esc(p.role || '')}</div>
@@ -787,10 +838,14 @@
           ${row('इमर्जन्सी संपर्क', e.emergency_name ? `${e.emergency_name} (${e.emergency_relation || ''}) · ${e.emergency_mobile || ''}` : '')}
         </dl>
         <div class="ep-docs"><b>कागदपत्रं:</b> ${doc('pan_doc_path', 'PAN')} ${doc('aadhaar_doc_path', 'आधार पुढची बाजू')} ${doc('aadhaar_back_path', 'आधार मागची बाजू')} ${doc('photo_path', 'फोटो')}</div>
-        <div class="form-actions"><button class="btn btn-ghost" type="button" data-close>Close</button><button class="btn btn-gold" type="button" data-vedit>✍️ माहिती बदला</button></div>
-      </div>`, (w, close) => {
+        ${actions || ''}
+      </div>`;
+  }
+  function epViewModal(uid) {
+    const e = epOf(uid) || {}, p = S.profiles[uid] || {};
+    modal(`${e.full_name || realName(p) || p.email} · माहिती`, epViewHTML(uid, `<div class="form-actions"><button class="btn btn-ghost" type="button" data-close>Close</button>${isAdmin() ? '<button class="btn btn-gold" type="button" data-vedit>✍️ माहिती बदला</button>' : ''}</div>`), (w, close) => {
       $$('[data-vdoc]', w).forEach(b => b.onclick = () => openDoc(b.dataset.vdoc));
-      $('[data-vedit]', w).onclick = () => { close(); epEditModal(uid); };
+      const ve = $('[data-vedit]', w); if (ve) ve.onclick = () => { close(); epEditModal(uid); };
     });
   }
   function adminProfiles() {
@@ -798,6 +853,7 @@
     const ppl = activePeople();
     const pend = ppl.filter(p => !epDone(p.id));
     $('#view').innerHTML = `<div class="card my-ep"><div><b>माझी स्वतःची माहिती</b><div class="sub muted">${epDone(S.me.id) ? '✔ तुमची माहिती पूर्ण आहे' : 'तुमची माहिती, फोटो, PAN आणि आधार अजून भरायचे आहेत'}</div></div><div class="actions">${epOf(S.me.id) ? '<button class="btn btn-ghost" id="myEpView">👁 माझी माहिती पाहा</button>' : ''}<button class="btn btn-gold" id="myEpBtn">✍️ माझी माहिती भरा</button></div></div>
+      ${epRequestsHTML()}
       <div class="kpis">${kpi('Complete / पूर्ण', ppl.length - pend.length, `of ${ppl.length}`, 'green')}${kpi('Pending / बाकी', pend.length, 'हजेरी, रजा, खर्च बंद', 'red')}</div>
       <div class="card"><div class="card-head"><h3>Employees / कर्मचारी</h3>${pend.length ? `<button class="btn btn-gold btn-sm" id="epRemindAll">🔔 Remind all pending (${pend.length})</button>` : ''}</div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Mobile / Email</th><th>PAN</th><th>Aadhaar</th><th>Blood</th><th>Emergency contact</th><th>Status</th><th></th></tr></thead><tbody>
@@ -818,6 +874,9 @@
     $('#myEpBtn').onclick = () => epEditModal(S.me.id);
     const mv = $('#myEpView'); if (mv) mv.onclick = () => epViewModal(S.me.id);
     $('#view').onclick = e => {
+      const eo = e.target.closest('[data-epok]'); if (eo) return decideEpChange(+eo.dataset.epok, true, eo);
+      const en = e.target.closest('[data-epno]'); if (en) return decideEpChange(+en.dataset.epno, false, en);
+      const vd = e.target.closest('[data-vdoc]'); if (vd) return openDoc(vd.dataset.vdoc);
       const r = e.target.closest('[data-epremind]'); if (r) return remind([r.dataset.epremind], r);
       const d = e.target.closest('[data-epdoc]'); if (d) return openDoc(d.dataset.epdoc);
       const o = e.target.closest('[data-epview]'); if (o) epViewModal(o.dataset.epview);
@@ -1107,6 +1166,7 @@
               ${pill(toPay.length, `To pay · ${inr(sum(toPay, 'amount'))}`, '#payments', 'brown')}
               ${pill(pendLv.filter(l => l.handover_status === 'accepted').length, `Leave to approve${pendLv.length ? ' · ' + pendLv.length + ' in process' : ''}${pendLv.some(l => l.is_late) ? ' · ' + pendLv.filter(l => l.is_late).length + ' late' : ''}`, '#attendance', 'violet')}
               ${pill(openSt.length, 'Stationery requests', '#stationery', 'green')}
+              ${pill((S.epChanges || []).filter(x => x.status === 'pending').length, 'Details change requests / माहिती बदल', '#profile', 'violet')}
               ${pill(S.leaves.filter(finalDue).length, 'Leave final approval / फायनल मंजुरी', '#attendance', 'violet')}
               ${pill(S.leaves.filter(reportDue).length, 'Handover reports pending / रिपोर्ट बाकी', '#attendance', 'amber')}
             </div></div>
