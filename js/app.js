@@ -634,6 +634,82 @@
 
 
   // =====================================================================
+  //  GALLERY / फोटो: everyone adds photos, everyone sees them, date-wise like a phone gallery.
+  //  Nobody can delete or change a photo once added (no delete button, blocked in the database too).
+  // =====================================================================
+  const GAL_BUCKET = 'team-gallery';
+  const galUrls = {};
+  const galDay = d => { const x = new Date(d + 'T00:00:00'), t = today(), y = (() => { const z = new Date(t + 'T00:00:00'); z.setDate(z.getDate() - 1); return z.toISOString().slice(0, 10); })();
+    if (d === t) return 'Today / आज'; if (d === y) return 'Yesterday / काल';
+    return x.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }); };
+  async function viewGallery() {
+    setTitle('Gallery / फोटो', 'सगळ्यांचे फोटो, तारखेनुसार · एकदा टाकलेला फोटो कोणालाही काढता येत नाही');
+    $('#view').innerHTML = '<div class="boot" style="min-height:30vh"><div class="spinner"></div></div>';
+    const { data, error } = await S.sb.from('gallery_photos').select('*').order('taken_on', { ascending: false }).order('id', { ascending: false }).range(0, 999);
+    if (error) { $('#view').innerHTML = `<div class="card"><p class="muted">${/gallery_photos/.test(error.message || '') ? 'Run gallery.sql in Supabase first.' : esc(error.message)}</p></div>`; return; }
+    const list = data || [];
+    const need = list.map(r => r.photo_path).filter(x => !galUrls[x]);
+    if (need.length) {
+      const { data: u } = await S.sb.storage.from(GAL_BUCKET).createSignedUrls(need, 60 * 60 * 12);
+      (u || []).forEach(x => { if (x.signedUrl) galUrls[x.path] = x.signedUrl; });
+    }
+    const groups = [];
+    list.forEach(r => { let g = groups.find(x => x.d === r.taken_on); if (!g) groups.push(g = { d: r.taken_on, items: [] }); g.items.push(r); });
+    const evs = g => [...new Set(g.items.map(r => r.event_name).filter(Boolean))];
+    $('#view').innerHTML = `<div class="card gal-add"><div class="card-head"><h3>📸 Add photos / फोटो टाका</h3><span class="hint">${list.length} फोटो</span></div>
+      <form class="form" id="galForm">
+        <div class="field full"><label>Photos / फोटो (एकावेळी अनेक निवडू शकता)</label><input class="input" type="file" name="files" accept="image/*" multiple required></div>
+        <div class="field"><label>Event name / इव्हेंटचं नाव (ऐच्छिक)</label><input class="input" name="event" maxlength="120" placeholder="e.g. Diwali celebration 2026"></div>
+        <div class="field"><label>Date / तारीख</label><input class="input" type="date" name="day" value="${today()}" max="${today()}"></div>
+        <div class="form-actions"><button class="btn btn-gold" type="submit">⬆ Add / टाका</button></div>
+        <p class="sub muted full">एकदा टाकलेला फोटो कोणालाही काढता किंवा बदलता येणार नाही.</p></form></div>
+      ${groups.map(g => `<div class="gal-day"><div class="gal-head"><b>${esc(galDay(g.d))}</b>${evs(g).length ? ` <span class="gal-ev">${evs(g).map(esc).join(' · ')}</span>` : ''}<span class="muted"> · ${g.items.length}</span></div>
+        <div class="gal-grid">${g.items.map(r => `<button type="button" class="gal-tile" data-gal="${r.id}" title="${esc((r.event_name ? r.event_name + ' · ' : '') + personName(r.user_id))}">${galUrls[r.photo_path] ? `<img loading="lazy" src="${esc(galUrls[r.photo_path])}" alt="">` : '📷'}</button>`).join('')}</div></div>`).join('')
+        || '<div class="card"><p class="muted">अजून फोटो नाहीत. वरून पहिला फोटो टाका.</p></div>'}`;
+    const f = $('#galForm');
+    f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
+      const files = [...f.elements.files.files]; if (!files.length) return toast('फोटो निवडा', 'err');
+      const ev = f.elements.event.value.trim() || null, day = f.elements.day.value || today();
+      let ok = 0;
+      for (const [i, f0] of files.entries()) {
+        if (!/^image\//.test(f0.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(f0.name || '')) continue;
+        const file = await compressImage(f0);
+        if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast('हा फोटो वाचता आला नाही: ' + (f0.name || ''), 'err'); continue; }
+        const path = `${S.me.id}/${Date.now()}-${i}.${file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'}`;
+        const up = await S.sb.storage.from(GAL_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+        if (up.error) { fail(up.error); continue; }
+        const { error: e2 } = await S.sb.from('gallery_photos').insert({ photo_path: path, event_name: ev, taken_on: day });
+        if (e2) { fail(e2); continue; }
+        ok++;
+      }
+      if (ok) toast(`${ok} फोटो टाकले ✔`, 'ok');
+      viewGallery();
+    }); });
+    $('#view').onclick = e => {
+      const t = e.target.closest('[data-gal]'); if (!t) return;
+      const idx = list.findIndex(r => String(r.id) === t.dataset.gal);
+      galLightbox(list, idx);
+    };
+  }
+  function galLightbox(list, idx) {
+    const box = document.createElement('div'); box.className = 'gal-lb';
+    const draw = () => { const r = list[idx];
+      box.innerHTML = `<button class="gal-x" aria-label="Close">✕</button>${idx > 0 ? '<button class="gal-nav gal-prev" aria-label="Previous">‹</button>' : ''}${idx < list.length - 1 ? '<button class="gal-nav gal-next" aria-label="Next">›</button>' : ''}
+        <img src="${esc(galUrls[r.photo_path] || '')}" alt="">
+        <div class="gal-cap">${r.event_name ? `<b>${esc(r.event_name)}</b> · ` : ''}${esc(fmtDate(r.taken_on))} · ${esc(personName(r.user_id))}</div>`; };
+    draw(); document.body.appendChild(box);
+    let x0 = null;
+    box.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+    box.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
+      if (dx < -50 && idx < list.length - 1) { idx++; draw(); } else if (dx > 50 && idx > 0) { idx--; draw(); } });
+    box.addEventListener('click', e => {
+      if (e.target.closest('.gal-prev')) { idx--; draw(); return; }
+      if (e.target.closest('.gal-next')) { idx++; draw(); return; }
+      if (e.target.closest('.gal-x') || e.target === box) box.remove();
+    });
+  }
+
+  // =====================================================================
   //  MY DETAILS / माझी माहिती: compulsory before leave, expenses, stationery
   //  Only that person and Admin see it. Documents go to a private bucket.
   // =====================================================================
@@ -936,6 +1012,7 @@
       ['assets', 'Company Assets / वस्तू', 'team'],
       ['work', 'Work report / कामांचा रिपोर्ट', 'report'],
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
+      ['gallery', 'Gallery / फोटो', 'list'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'Salary / पगार', 'income'],
       ['profile', 'Team details / कर्मचारी माहिती', 'team'],
@@ -958,6 +1035,7 @@
       ['profile', 'My details / माझी माहिती', 'team'],
       ['work', 'Work report / कामांचा रिपोर्ट', 'report'],
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
+      ['gallery', 'Gallery / फोटो', 'list'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'My Salary / माझा पगार', 'income'],
       ['Expenses', null],
@@ -995,7 +1073,7 @@
           <a href="#dashboard" data-t="dashboard" class="tab-sq tab-home"><span>🏠</span>Home</a>
           <a href="#${isAdmin() ? 'expenses' : 'new-expense'}" data-t="${isAdmin() ? 'expenses' : 'new-expense'}" class="tab-sq tab-exp"><span>💵</span>Expenses</a>
           <a href="#attendance" data-t="attendance" class="tab-round tab-in"><span>🕘</span>Check In</a>
-          <a href="#notices" data-t="notices" class="tab-sq tab-not"><span>📢</span>Notices</a>
+          <a href="#gallery" data-t="gallery" class="tab-sq tab-not"><span>📸</span>Gallery</a>
           <button type="button" id="tabMenu" class="tab-sq tab-more"><span>☰</span>More</button>
         </nav>
       </div>`;
@@ -1040,7 +1118,7 @@
   function route() {
     if (!S.me || !$('#view')) return;
     const h = (location.hash || '#dashboard').slice(1);
-    const routes = { dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, calendar: viewCalendar, notices: viewNotices, profile: viewProfile, work: viewWork, 'new-expense': viewNewExpense, expenses: viewExpenses };
+    const routes = { gallery: viewGallery, dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, calendar: viewCalendar, notices: viewNotices, profile: viewProfile, work: viewWork, 'new-expense': viewNewExpense, expenses: viewExpenses };
     if (isAdmin()) Object.assign(routes, { payments: viewPayments, income: viewIncome, approvals: viewApprovals, reports: viewReports, team: viewTeam });
     const key = routes[h] ? h : 'dashboard';
     $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
