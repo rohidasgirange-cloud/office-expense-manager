@@ -693,3 +693,4 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 /* details change requests */
 .ep-req { padding: 10px 0; border-top: 1px solid var(--line); } .ep-req:first-of-type { border-top: 0; }
 .ep-req-h { margin-bottom: 6px; }
+.tabbar .tab-round.tab-in.tab-done{background:linear-gradient(135deg,#10b981,#06b6d4)}
