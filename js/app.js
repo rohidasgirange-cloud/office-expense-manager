@@ -2316,8 +2316,8 @@
     setTitle('Company Assets / कंपनीच्या वस्तू', admin ? 'Who and which site has which company item' : 'Company items you have');
     if (S.statMissing) { $('#view').innerHTML = '<div class="card setup"><h3>Setup pending</h3><p>Supabase मध्ये <code>stationery-assets.sql</code> एकदा Run करा.</p></div>'; return; }
     const list = admin ? S.assets : S.assets.filter(a => a.holder_user === S.me.id);
-    const table = rows => `<div class="table-wrap"><table><thead><tr><th>Item</th><th>Type</th><th>Serial</th><th class="num">Qty</th>${admin ? '<th>Where</th>' : ''}<th>Status</th><th></th></tr></thead>
-      <tbody>${rows.map(a => `<tr><td><b>${esc(a.asset_name)}</b>${assetDetails(a) ? `<div class="sub muted">${esc(assetDetails(a))}</div>` : ''}${a.condition ? `<div class="sub muted">${esc(a.condition)}</div>` : ''}</td><td>${esc(a.category || '')}</td><td>${esc(a.serial_no || '')}</td>
+    const table = rows => `<div class="table-wrap"><table class="as-tbl"><thead><tr><th>Item</th><th>Type</th><th>Serial</th><th class="num">Qty</th>${admin ? '<th>Where</th>' : ''}<th>Status</th><th></th></tr></thead>
+      <tbody>${rows.map(a => `<tr><td><b>${esc(a.asset_name)}</b>${[assetDetails(a), a.condition].filter(Boolean).length ? `<span class="muted"> · ${esc([assetDetails(a), a.condition].filter(Boolean).join(' · '))}</span>` : ''}</td><td>${esc(a.category || '')}</td><td>${esc(a.serial_no || '')}</td>
         <td class="num">${a.qty}</td>${admin ? `<td>${esc(holderText(a))}</td>` : ''}<td>${asBadge(a.status)}</td>
         <td>${a.photo_path ? `<button class="btn btn-ghost btn-sm" data-asphoto="${esc(a.photo_path)}">📷</button> ` : ''}${admin ? `<button class="btn btn-dark btn-sm" data-asedit="${a.id}">Edit</button>` : ''}</td></tr>`).join('') || emptyRow(admin ? 7 : 6, 'No assets yet')}</tbody></table></div>`;
     let groups = '';
