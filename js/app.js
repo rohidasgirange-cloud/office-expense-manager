@@ -171,8 +171,9 @@
   async function drive(body) {
     const { data: { session } } = await S.sb.auth.getSession();
     const r = await fetch(C.DRIVE_UPLOAD_URL, { method: 'POST', body: JSON.stringify(Object.assign({ token: session && session.access_token }, body)) });
-    const j = await r.json();
-    if (j.error) throw new Error(j.error);
+    const txt = await r.text(); let j;
+    try { j = JSON.parse(txt); } catch (_) { throw new Error(`Drive script ने data दिला नाही (HTTP ${r.status}). Deployment तपासा: ${txt.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140)}`); }
+    if (j.error) throw new Error("Drive: " + j.error);
     return j;
   }
   const toB64 = file => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(file); });
@@ -640,6 +641,9 @@
   // Files go to Google Drive (rohidasgirange13, through the photo script) in original quality, in 8 MB parts.
   // Supabase keeps only the record. The demo, which has no Drive, keeps them in the browser.
   const GAL_PART = 8 * 1024 * 1024;
+  function logErr(context, err) {
+    try { S.sb.from('client_errors').insert({ context, message: String((err && err.message) || err).slice(0, 1000), agent: navigator.userAgent.slice(0, 300) }).then(() => {}, () => {}); } catch (_) {}
+  }
   const galThumbs = {}, galFulls = {};
   const isVideo = r => r.media_type === 'video';
   const b64Part = blob => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = rej; fr.readAsDataURL(blob); });
@@ -649,11 +653,21 @@
       const path = 'demo-gal/' + Date.now() + '-' + (file.name || 'file');
       await S.sb.storage.from('bills').upload(path, file, { contentType: file.type }); return path;
     }
-    const st = await drive({ action: 'gstart', kind: 'gallery', name: file.name || 'file', mime: file.type, size: file.size });
+    let st;
+    try { st = await drive({ action: 'gstart', kind: 'gallery', name: file.name || 'file', mime: file.type, size: file.size }); }
+    catch (err) {
+      logErr('gallery gstart', err);
+      // a photo up to 10 MB can still go the older way (same quality, no compression)
+      if (/^image\/(jpeg|png|webp)$/.test(file.type) && file.size <= 10 * 1024 * 1024) {
+        const j = await drive({ action: 'upload', kind: 'gallery', name: file.name || 'photo.jpg', mime: file.type, data: await b64Part(file) });
+        if (onPart) onPart(1); return 'gdrive:' + j.id;
+      }
+      throw err;
+    }
     let off = 0, id = null;
     while (off < file.size) {
       const part = file.slice(off, off + GAL_PART);
-      const j = await drive({ action: 'gchunk', up: st.up, offset: off, data: await b64Part(part) });
+      let j; try { j = await drive({ action: 'gchunk', up: st.up, offset: off, data: await b64Part(part) }); } catch (err) { logErr('gallery gchunk', err); throw err; }
       off += part.size; if (onPart) onPart(off / file.size);
       if (j.id) { id = j.id; break; }
     }
@@ -663,7 +677,9 @@
   async function galThumb(r) {
     const p = r.photo_path; if (galThumbs[p] !== undefined) return galThumbs[p];
     if (!isDrive(p)) { const { data } = await S.sb.storage.from('bills').createSignedUrl(p, 3600); return (galThumbs[p] = (data && data.signedUrl) || ''); }
-    try { const j = await drive({ action: 'thumb', id: p.slice(7) });
+    try { let j;
+      try { j = await drive({ action: 'thumb', id: p.slice(7) }); }
+      catch (err) { if (isVideo(r)) throw err; j = await drive({ action: 'get', id: p.slice(7) }); }
       if (!j.data) return (galThumbs[p] = '');
       const bin = atob(j.data), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
       return (galThumbs[p] = URL.createObjectURL(new Blob([arr], { type: j.mime }))); } catch (_) { return (galThumbs[p] = ''); }
@@ -671,6 +687,7 @@
   async function galFull(r, onPart) {
     const p = r.photo_path; if (galFulls[p]) return galFulls[p];
     if (!isDrive(p)) return (galFulls[p] = await galThumb(r));
+    if (!isVideo(r)) { try { return (galFulls[p] = await signedUrl(p)); } catch (_) {} }
     const parts = []; let from = 0, size = 1, mime = '';
     while (from < size) {
       const j = await drive({ action: 'getpart', id: p.slice(7), from, len: GAL_PART });
@@ -723,11 +740,11 @@
           const path = await galSave(file.type ? file : new File([file], file.name, { type: vid ? 'video/mp4' : 'image/jpeg' }), show);
           const { error: e2 } = await S.sb.from('gallery_photos').insert({ photo_path: path, event_name: ev, taken_on: day, media_type: vid ? 'video' : 'photo', size_bytes: file.size });
           if (e2) throw e2; ok++;
-        } catch (err) { fail(err); }
+        } catch (err) { logErr('gallery save', err); fail(err); prog.insertAdjacentHTML('afterend', `<p class="reason full">❌ ${esc(file.name || '')}: ${esc(err.message || String(err))}</p>`); }
       }
       prog.hidden = true;
       if (ok) toast(`${ok} फाईल टाकल्या ✔`, 'ok');
-      viewGallery();
+      if (ok === files.length) viewGallery();
     }); });
     $('#view').onclick = e => {
       const t = e.target.closest('[data-gal]'); if (!t) return;

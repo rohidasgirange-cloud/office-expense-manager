@@ -2216,3 +2216,20 @@ drop policy if exists gallery_insert on public.gallery_photos;
 create policy gallery_insert on public.gallery_photos for insert to authenticated
   with check (user_id = auth.uid() and photo_path like 'gdrive:%'
               and taken_on <= (now() at time zone 'Asia/Kolkata')::date + 1);
+
+-- app error log (insert own, admin reads) – helps find why an upload failed
+create table if not exists public.client_errors (
+  id bigserial primary key,
+  user_id uuid not null default auth.uid() references public.profiles(id),
+  at timestamptz not null default now(),
+  context text check (length(context) <= 80),
+  message text check (length(message) <= 1000),
+  agent text check (length(agent) <= 300)
+);
+alter table public.client_errors enable row level security;
+drop policy if exists ce_insert on public.client_errors;
+create policy ce_insert on public.client_errors for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists ce_admin on public.client_errors;
+create policy ce_admin on public.client_errors for select to authenticated using (public.is_admin());
+grant insert, select on public.client_errors to authenticated;
+grant usage on sequence public.client_errors_id_seq to authenticated;
