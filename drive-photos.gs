@@ -20,7 +20,8 @@
  *
  * GALLERY (photos and videos, original HD quality, no size cut): sent in
  * 8 MB parts and saved in "<root>/Gallery/<yyyy-MM>". Everyone in the team
- * can see them. Nobody can delete them from the app.
+ * can see them. Only Admin can make albums, move files into album folders,
+ * or delete (the file goes to Drive Trash, restorable for 30 days).
  *
  * UPDATE AFTER CHANGING THIS CODE: Deploy → Manage deployments → ✏ Edit →
  * Version: New version → Deploy. The Web app URL stays the same.
@@ -43,6 +44,8 @@ function doPost(e) {
     if (req.action === 'gchunk') return out_(gChunk_(me, req));
     if (req.action === 'thumb') return out_(thumb_(me, req));
     if (req.action === 'getpart') return out_(getPart_(me, req));
+    if (req.action === 'gmove') return out_(gMove_(me, req));
+    if (req.action === 'gtrash') return out_(gTrash_(me, req));
     return out_({ error: 'Unknown action' });
   } catch (err) {
     return out_({ error: String(err && err.message || err) });
@@ -147,6 +150,35 @@ function getPart_(me, req) {
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: 'bytes=' + from + '-' + to } });
   if (r.getResponseCode() !== 206 && r.getResponseCode() !== 200) return { error: 'Drive read failed (' + r.getResponseCode() + ')' };
   return { size: size, mime: file.getMimeType(), data: Utilities.base64Encode(r.getContent()) };
+}
+
+// Admin moves gallery files into "<root>/Gallery/Albums/<album name>" (nothing is deleted)
+function gMove_(me, req) {
+  if (!me.admin) return { error: 'Only Admin can move photos' };
+  const name = String(req.album || '').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80);
+  const albums = sub_(sub_(root_(), 'Gallery'), 'Albums');
+  const target = name ? sub_(albums, name) : sub_(root_(), 'Gallery');
+  let moved = 0;
+  (req.ids || []).forEach(function (id) {
+    const f = allowed_(me, id); if (!f) return;
+    let meta = {}; try { meta = JSON.parse(f.getDescription() || '{}'); } catch (e) {}
+    if (meta.kind !== 'gallery') return;
+    f.moveTo(target); moved++;
+  });
+  return { moved: moved };
+}
+
+// Admin removes gallery files: they go to Drive Trash (can be restored there for 30 days)
+function gTrash_(me, req) {
+  if (!me.admin) return { error: 'Only Admin can delete photos' };
+  let n = 0;
+  (req.ids || []).forEach(function (id) {
+    const f = allowed_(me, id); if (!f) return;
+    let meta = {}; try { meta = JSON.parse(f.getDescription() || '{}'); } catch (e) {}
+    if (meta.kind !== 'gallery') return;
+    f.setTrashed(true); n++;
+  });
+  return { trashed: n };
 }
 
 function root_() {
