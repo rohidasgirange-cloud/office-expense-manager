@@ -17,6 +17,13 @@
  * Safety: the script accepts a file only with a valid login token from
  * the app (it asks Supabase who the user is). Each person can read only
  * their own photos; Admin can read all. Nothing is ever deleted.
+ *
+ * GALLERY (photos and videos, original HD quality, no size cut): sent in
+ * 8 MB parts and saved in "<root>/Gallery/<yyyy-MM>". Everyone in the team
+ * can see them. Nobody can delete them from the app.
+ *
+ * UPDATE AFTER CHANGING THIS CODE: Deploy → Manage deployments → ✏ Edit →
+ * Version: New version → Deploy. The Web app URL stays the same.
  **********************************************************************/
 
 const SUPABASE_URL = 'https://pxeyrsaymmvsxyxphydx.supabase.co';
@@ -32,6 +39,10 @@ function doPost(e) {
     if (!me || !me.active) return out_({ error: 'Not logged in' });
     if (req.action === 'upload') return out_(upload_(me, req));
     if (req.action === 'get') return out_(get_(me, req));
+    if (req.action === 'gstart') return out_(gStart_(me, req));
+    if (req.action === 'gchunk') return out_(gChunk_(me, req));
+    if (req.action === 'thumb') return out_(thumb_(me, req));
+    if (req.action === 'getpart') return out_(getPart_(me, req));
     return out_({ error: 'Unknown action' });
   } catch (err) {
     return out_({ error: String(err && err.message || err) });
@@ -64,15 +75,78 @@ function upload_(me, req) {
   return { id: file.getId() };
 }
 
-function get_(me, req) {
-  const file = DriveApp.getFileById(String(req.id));
+// attendance / site-visit photos and the gallery are open to the whole team; bills and other files only to owner + admin.
+// Only files that this script saved (they carry its description) can be read.
+function allowed_(me, id) {
+  const file = DriveApp.getFileById(String(id));
   let meta = {};
   try { meta = JSON.parse(file.getDescription() || '{}'); } catch (e) {}
-  // attendance / site-visit photos are open to the whole team; bills and other files only to owner + admin
-  const TEAM_KINDS = ['in', 'checkin', 'leave', 'reach', 'out'];
-  if (!me.admin && meta.owner !== me.id && TEAM_KINDS.indexOf(meta.kind) < 0) return { error: 'Not allowed' };
+  if (!meta.by) return null;
+  const TEAM_KINDS = ['in', 'checkin', 'leave', 'reach', 'out', 'gallery'];
+  if (!me.admin && meta.owner !== me.id && TEAM_KINDS.indexOf(meta.kind) < 0) return null;
+  return file;
+}
+
+function get_(me, req) {
+  const file = allowed_(me, req.id);
+  if (!file) return { error: 'Not allowed' };
   const blob = file.getBlob();
   return { mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()), name: file.getName() };
+}
+
+// ---------- gallery: resumable upload in parts, original quality ----------
+const GAL_MAX = 2 * 1024 * 1024 * 1024;   // 2 GB per file
+function gStart_(me, req) {
+  const mime = String(req.mime || '');
+  if (!/^(image|video)\//.test(mime)) return { error: 'Only photos and videos' };
+  const size = Number(req.size || 0);
+  if (!(size > 0) || size > GAL_MAX) return { error: 'File is empty or larger than 2 GB' };
+  const month = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM');
+  const folder = sub_(sub_(root_(), 'Gallery'), month);
+  const name = String(req.name || 'file').replace(/[^\w.\-]+/g, '_').slice(-80);
+  const desc = JSON.stringify({ owner: me.id, by: me.id, kind: 'gallery', at: new Date().toISOString() });
+  const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', {
+    method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+    payload: JSON.stringify({ name: name, parents: [folder.getId()], description: desc })
+  });
+  const loc = r.getHeaders()['Location'] || r.getHeaders()['location'];
+  if (r.getResponseCode() !== 200 || !loc) return { error: 'Drive did not start the upload (' + r.getResponseCode() + ')' };
+  const key = Utilities.getUuid();
+  CacheService.getScriptCache().put('up_' + key, JSON.stringify({ loc: loc, by: me.id, size: size }), 21600);
+  return { up: key };
+}
+function gChunk_(me, req) {
+  const raw = CacheService.getScriptCache().get('up_' + String(req.up || ''));
+  if (!raw) return { error: 'Upload expired, please add the file again' };
+  const u = JSON.parse(raw);
+  if (u.by !== me.id) return { error: 'Not allowed' };
+  const bytes = Utilities.base64Decode(req.data || '');
+  const from = Number(req.offset || 0), to = from + bytes.length - 1;
+  const r = UrlFetchApp.fetch(u.loc, { method: 'put', muteHttpExceptions: true, payload: bytes, contentType: 'application/octet-stream',
+    headers: { 'Content-Range': 'bytes ' + from + '-' + to + '/' + u.size } });
+  const c = r.getResponseCode();
+  if (c === 308) return { next: to + 1 };
+  if (c === 200 || c === 201) { CacheService.getScriptCache().remove('up_' + req.up); return { id: JSON.parse(r.getContentText()).id }; }
+  return { error: 'Drive upload failed (' + c + ')' };
+}
+function thumb_(me, req) {
+  const file = allowed_(me, req.id);
+  if (!file) return { error: 'Not allowed' };
+  let t = null;
+  try { t = file.getThumbnail(); } catch (e) {}
+  return t ? { mime: t.getContentType() || 'image/png', data: Utilities.base64Encode(t.getBytes()) } : { none: true };
+}
+function getPart_(me, req) {
+  const file = allowed_(me, req.id);
+  if (!file) return { error: 'Not allowed' };
+  const size = file.getSize(), from = Math.max(0, Number(req.from || 0)), len = Math.min(Number(req.len || 8388608), 20971520);
+  if (from >= size) return { size: size, mime: file.getMimeType(), data: '' };
+  const to = Math.min(size, from + len) - 1;
+  const r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + file.getId() + '?alt=media', { muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: 'bytes=' + from + '-' + to } });
+  if (r.getResponseCode() !== 206 && r.getResponseCode() !== 200) return { error: 'Drive read failed (' + r.getResponseCode() + ')' };
+  return { size: size, mime: file.getMimeType(), data: Utilities.base64Encode(r.getContent()) };
 }
 
 function root_() {
@@ -83,6 +157,8 @@ function sub_(parent, name) {
   const it = parent.getFoldersByName(name);
   return it.hasNext() ? it.next() : parent.createFolder(name);
 }
+// Run once from the editor (▶ Run → authorizeDrive) if Drive asks for permission again after the update.
+function authorizeDrive() { DriveApp.getRootFolder(); UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user', { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }); }
 function out_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }

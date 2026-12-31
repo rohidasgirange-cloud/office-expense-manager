@@ -39,3 +39,18 @@ create trigger trg_no_update_gallery before update on public.gallery_photos for 
 
 grant select, insert on public.gallery_photos to authenticated;
 grant usage on sequence public.gallery_photos_id_seq to authenticated;
+
+-- videos too; files are kept in original quality (no compression in the app)
+alter table public.gallery_photos add column if not exists media_type text not null default 'photo' check (media_type in ('photo','video'));
+alter table public.gallery_photos add column if not exists size_bytes bigint;
+update storage.buckets set file_size_limit = null, allowed_mime_types = array['image/*','video/*'] where id = 'team-gallery';
+
+-- Gallery files live in Google Drive (rohidasgirange13, via drive-photos.gs), never in Supabase Storage.
+-- Supabase keeps only the record: gdrive:<id>, date, event name, who added it.
+drop policy if exists "gallery read" on storage.objects;
+drop policy if exists "gallery add own" on storage.objects;
+update storage.buckets set file_size_limit = 1, allowed_mime_types = array['application/x-none'] where id = 'team-gallery';
+drop policy if exists gallery_insert on public.gallery_photos;
+create policy gallery_insert on public.gallery_photos for insert to authenticated
+  with check (user_id = auth.uid() and photo_path like 'gdrive:%'
+              and taken_on <= (now() at time zone 'Asia/Kolkata')::date + 1);

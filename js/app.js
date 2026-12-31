@@ -637,77 +637,130 @@
   //  GALLERY / फोटो: everyone adds photos, everyone sees them, date-wise like a phone gallery.
   //  Nobody can delete or change a photo once added (no delete button, blocked in the database too).
   // =====================================================================
-  const GAL_BUCKET = 'team-gallery';
-  const galUrls = {};
+  // Files go to Google Drive (rohidasgirange13, through the photo script) in original quality, in 8 MB parts.
+  // Supabase keeps only the record. The demo, which has no Drive, keeps them in the browser.
+  const GAL_PART = 8 * 1024 * 1024;
+  const galThumbs = {}, galFulls = {};
+  const isVideo = r => r.media_type === 'video';
+  const b64Part = blob => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = rej; fr.readAsDataURL(blob); });
+  async function galSave(file, onPart) {
+    if (!C.DRIVE_UPLOAD_URL || window.SO_DEMO) {
+      if (!window.SO_DEMO) throw new Error('Drive script is not set up (DRIVE_UPLOAD_URL)');
+      const path = 'demo-gal/' + Date.now() + '-' + (file.name || 'file');
+      await S.sb.storage.from('bills').upload(path, file, { contentType: file.type }); return path;
+    }
+    const st = await drive({ action: 'gstart', kind: 'gallery', name: file.name || 'file', mime: file.type, size: file.size });
+    let off = 0, id = null;
+    while (off < file.size) {
+      const part = file.slice(off, off + GAL_PART);
+      const j = await drive({ action: 'gchunk', up: st.up, offset: off, data: await b64Part(part) });
+      off += part.size; if (onPart) onPart(off / file.size);
+      if (j.id) { id = j.id; break; }
+    }
+    if (!id) throw new Error('Drive did not confirm the upload');
+    return 'gdrive:' + id;
+  }
+  async function galThumb(r) {
+    const p = r.photo_path; if (galThumbs[p] !== undefined) return galThumbs[p];
+    if (!isDrive(p)) { const { data } = await S.sb.storage.from('bills').createSignedUrl(p, 3600); return (galThumbs[p] = (data && data.signedUrl) || ''); }
+    try { const j = await drive({ action: 'thumb', id: p.slice(7) });
+      if (!j.data) return (galThumbs[p] = '');
+      const bin = atob(j.data), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return (galThumbs[p] = URL.createObjectURL(new Blob([arr], { type: j.mime }))); } catch (_) { return (galThumbs[p] = ''); }
+  }
+  async function galFull(r, onPart) {
+    const p = r.photo_path; if (galFulls[p]) return galFulls[p];
+    if (!isDrive(p)) return (galFulls[p] = await galThumb(r));
+    const parts = []; let from = 0, size = 1, mime = '';
+    while (from < size) {
+      const j = await drive({ action: 'getpart', id: p.slice(7), from, len: GAL_PART });
+      size = j.size; mime = j.mime; if (!j.data) break;
+      const bin = atob(j.data), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      parts.push(arr); from += arr.length; if (onPart) onPart(Math.min(1, from / size));
+    }
+    return (galFulls[p] = URL.createObjectURL(new Blob(parts, { type: mime })));
+  }
   const galDay = d => { const x = new Date(d + 'T00:00:00'), t = today(), y = (() => { const z = new Date(t + 'T00:00:00'); z.setDate(z.getDate() - 1); return z.toISOString().slice(0, 10); })();
     if (d === t) return 'Today / आज'; if (d === y) return 'Yesterday / काल';
     return x.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }); };
+  const mb = n => n ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB' : '';
   async function viewGallery() {
-    setTitle('Gallery / फोटो', 'सगळ्यांचे फोटो, तारखेनुसार · एकदा टाकलेला फोटो कोणालाही काढता येत नाही');
+    setTitle('Gallery / फोटो', 'फोटो आणि व्हिडिओ, तारखेनुसार · मूळ HD क्वालिटी · एकदा टाकलेलं कोणालाही काढता येत नाही');
     $('#view').innerHTML = '<div class="boot" style="min-height:30vh"><div class="spinner"></div></div>';
-    const { data, error } = await S.sb.from('gallery_photos').select('*').order('taken_on', { ascending: false }).order('id', { ascending: false }).range(0, 999);
+    const { data, error } = await S.sb.from('gallery_photos').select('*').order('taken_on', { ascending: false }).order('id', { ascending: false }).range(0, 1999);
     if (error) { $('#view').innerHTML = `<div class="card"><p class="muted">${/gallery_photos/.test(error.message || '') ? 'Run gallery.sql in Supabase first.' : esc(error.message)}</p></div>`; return; }
     const list = data || [];
-    const need = list.map(r => r.photo_path).filter(x => !galUrls[x]);
-    if (need.length) {
-      const { data: u } = await S.sb.storage.from(GAL_BUCKET).createSignedUrls(need, 60 * 60 * 12);
-      (u || []).forEach(x => { if (x.signedUrl) galUrls[x.path] = x.signedUrl; });
-    }
     const groups = [];
     list.forEach(r => { let g = groups.find(x => x.d === r.taken_on); if (!g) groups.push(g = { d: r.taken_on, items: [] }); g.items.push(r); });
     const evs = g => [...new Set(g.items.map(r => r.event_name).filter(Boolean))];
-    $('#view').innerHTML = `<div class="card gal-add"><div class="card-head"><h3>📸 Add photos / फोटो टाका</h3><span class="hint">${list.length} फोटो</span></div>
+    $('#view').innerHTML = `<div class="card gal-add"><div class="card-head"><h3>📸 Add photos / videos · फोटो-व्हिडिओ टाका</h3><span class="hint">${list.length} files</span></div>
       <form class="form" id="galForm">
-        <div class="field full"><label>Photos / फोटो (एकावेळी अनेक निवडू शकता)</label><input class="input" type="file" name="files" accept="image/*" multiple required></div>
+        <div class="field full"><label>Photos / Videos (एकावेळी अनेक निवडू शकता)</label><input class="input" type="file" name="files" accept="image/*,video/*" multiple required></div>
         <div class="field"><label>Event name / इव्हेंटचं नाव (ऐच्छिक)</label><input class="input" name="event" maxlength="120" placeholder="e.g. Diwali celebration 2026"></div>
         <div class="field"><label>Date / तारीख</label><input class="input" type="date" name="day" value="${today()}" max="${today()}"></div>
         <div class="form-actions"><button class="btn btn-gold" type="submit">⬆ Add / टाका</button></div>
-        <p class="sub muted full">एकदा टाकलेला फोटो कोणालाही काढता किंवा बदलता येणार नाही.</p></form></div>
+        <div class="full gal-prog" id="galProg" hidden></div>
+        <p class="sub muted full">फोटो-व्हिडिओ मूळ HD क्वालिटीतच Google Drive मध्ये जातात. एकदा टाकलेलं कोणालाही काढता किंवा बदलता येणार नाही. मोठा व्हिडिओ जायला वेळ लागतो, तोपर्यंत हे पेज उघडं ठेवा.</p></form></div>
       ${groups.map(g => `<div class="gal-day"><div class="gal-head"><b>${esc(galDay(g.d))}</b>${evs(g).length ? ` <span class="gal-ev">${evs(g).map(esc).join(' · ')}</span>` : ''}<span class="muted"> · ${g.items.length}</span></div>
-        <div class="gal-grid">${g.items.map(r => `<button type="button" class="gal-tile" data-gal="${r.id}" title="${esc((r.event_name ? r.event_name + ' · ' : '') + personName(r.user_id))}">${galUrls[r.photo_path] ? `<img loading="lazy" src="${esc(galUrls[r.photo_path])}" alt="">` : '📷'}</button>`).join('')}</div></div>`).join('')
+        <div class="gal-grid">${g.items.map(r => `<button type="button" class="gal-tile${isVideo(r) ? ' vid' : ''}" data-gal="${r.id}" title="${esc((r.event_name ? r.event_name + ' · ' : '') + personName(r.user_id))}"><span class="gal-ph">${isVideo(r) ? '🎬' : '📷'}</span>${isVideo(r) ? '<span class="gal-play">▶</span>' : ''}</button>`).join('')}</div></div>`).join('')
         || '<div class="card"><p class="muted">अजून फोटो नाहीत. वरून पहिला फोटो टाका.</p></div>'}`;
-    const f = $('#galForm');
+    // thumbnails, a few at a time
+    (async () => { const tiles = [...$$('#view .gal-tile')]; let i = 0;
+      const next = async () => { while (i < tiles.length) { const t = tiles[i++], r = list.find(x => String(x.id) === t.dataset.gal); const u = await galThumb(r);
+        if (u && t.isConnected) t.insertAdjacentHTML('afterbegin', `<img src="${esc(u)}" alt="">`); } };
+      await Promise.all([next(), next(), next(), next()]); })();
+    const f = $('#galForm'), prog = $('#galProg');
     f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
-      const files = [...f.elements.files.files]; if (!files.length) return toast('फोटो निवडा', 'err');
+      const files = [...f.elements.files.files].filter(x => /^(image|video)\//.test(x.type) || /\.(jpe?g|png|webp|heic|heif|mp4|mov|m4v|3gp|webm)$/i.test(x.name || ''));
+      if (!files.length) return toast('फोटो किंवा व्हिडिओ निवडा', 'err');
       const ev = f.elements.event.value.trim() || null, day = f.elements.day.value || today();
-      let ok = 0;
-      for (const [i, f0] of files.entries()) {
-        if (!/^image\//.test(f0.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(f0.name || '')) continue;
-        const file = await compressImage(f0);
-        if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast('हा फोटो वाचता आला नाही: ' + (f0.name || ''), 'err'); continue; }
-        const path = `${S.me.id}/${Date.now()}-${i}.${file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'}`;
-        const up = await S.sb.storage.from(GAL_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
-        if (up.error) { fail(up.error); continue; }
-        const { error: e2 } = await S.sb.from('gallery_photos').insert({ photo_path: path, event_name: ev, taken_on: day });
-        if (e2) { fail(e2); continue; }
-        ok++;
+      let ok = 0; prog.hidden = false;
+      for (const [k, file] of files.entries()) {
+        const vid = /^video\//.test(file.type) || /\.(mp4|mov|m4v|3gp|webm)$/i.test(file.name || '');
+        const show = x => { prog.innerHTML = `${k + 1} / ${files.length} · ${esc(file.name || '')} ${mb(file.size)} <div class="gal-bar"><i style="width:${Math.round(x * 100)}%"></i></div>`; };
+        show(0);
+        try {
+          const path = await galSave(file.type ? file : new File([file], file.name, { type: vid ? 'video/mp4' : 'image/jpeg' }), show);
+          const { error: e2 } = await S.sb.from('gallery_photos').insert({ photo_path: path, event_name: ev, taken_on: day, media_type: vid ? 'video' : 'photo', size_bytes: file.size });
+          if (e2) throw e2; ok++;
+        } catch (err) { fail(err); }
       }
-      if (ok) toast(`${ok} फोटो टाकले ✔`, 'ok');
+      prog.hidden = true;
+      if (ok) toast(`${ok} फाईल टाकल्या ✔`, 'ok');
       viewGallery();
     }); });
     $('#view').onclick = e => {
       const t = e.target.closest('[data-gal]'); if (!t) return;
-      const idx = list.findIndex(r => String(r.id) === t.dataset.gal);
-      galLightbox(list, idx);
+      galLightbox(list, list.findIndex(r => String(r.id) === t.dataset.gal));
     };
   }
   function galLightbox(list, idx) {
     const box = document.createElement('div'); box.className = 'gal-lb';
-    const draw = () => { const r = list[idx];
+    let seq = 0;
+    const draw = async () => { const r = list[idx], my = ++seq;
       box.innerHTML = `<button class="gal-x" aria-label="Close">✕</button>${idx > 0 ? '<button class="gal-nav gal-prev" aria-label="Previous">‹</button>' : ''}${idx < list.length - 1 ? '<button class="gal-nav gal-next" aria-label="Next">›</button>' : ''}
-        <img src="${esc(galUrls[r.photo_path] || '')}" alt="">
-        <div class="gal-cap">${r.event_name ? `<b>${esc(r.event_name)}</b> · ` : ''}${esc(fmtDate(r.taken_on))} · ${esc(personName(r.user_id))}</div>`; };
+        <div class="gal-media"><div class="gal-load">Loading… <span></span></div></div>
+        <div class="gal-cap">${r.event_name ? `<b>${esc(r.event_name)}</b> · ` : ''}${esc(fmtDate(r.taken_on))} · ${esc(personName(r.user_id))}${r.size_bytes ? ' · ' + mb(r.size_bytes) : ''}</div>`;
+      try {
+        const url = await galFull(r, x => { const s0 = box.querySelector('.gal-load span'); if (s0 && my === seq) s0.textContent = Math.round(x * 100) + '%'; });
+        if (my !== seq) return;
+        box.querySelector('.gal-media').innerHTML = isVideo(r) ? `<video src="${esc(url)}" controls autoplay playsinline></video>` : `<img src="${esc(url)}" alt="">`;
+        const dl = document.createElement('a'); dl.className = 'gal-dl'; dl.href = url; dl.download = (r.event_name || 'photo').replace(/[^\w\- ]+/g, '') + '-' + r.id + (isVideo(r) ? '.mp4' : '.jpg'); dl.textContent = '⬇ Download'; box.appendChild(dl);
+      } catch (err) { if (my === seq) box.querySelector('.gal-media').innerHTML = `<div class="gal-load">${esc(err.message || 'Could not open')}</div>`; }
+    };
     draw(); document.body.appendChild(box);
     let x0 = null;
     box.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
     box.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
-      if (dx < -50 && idx < list.length - 1) { idx++; draw(); } else if (dx > 50 && idx > 0) { idx--; draw(); } });
+      if (Math.abs(dx) < 50 || e.target.closest('video')) return;
+      if (dx < 0 && idx < list.length - 1) { idx++; draw(); } else if (dx > 0 && idx > 0) { idx--; draw(); } });
     box.addEventListener('click', e => {
       if (e.target.closest('.gal-prev')) { idx--; draw(); return; }
       if (e.target.closest('.gal-next')) { idx++; draw(); return; }
-      if (e.target.closest('.gal-x') || e.target === box) box.remove();
+      if (e.target.closest('.gal-x') || e.target === box) { seq++; box.remove(); }
     });
   }
+
 
   // =====================================================================
   //  MY DETAILS / माझी माहिती: compulsory before leave, expenses, stationery
