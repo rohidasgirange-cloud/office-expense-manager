@@ -162,6 +162,21 @@
     updateBadges();
   }
 
+  // Refresh button: if a newer version of the app is live, load it now (no need to close the app); otherwise just fresh data
+  async function newVersion() {
+    if (window.SO_DEMO) return false;
+    try {
+      const mine = ((document.querySelector('script[src*="js/app.js"]') || {}).src || '').match(/[?&]v=(\d+)/);
+      const html = await (await fetch('index.html?check=' + Date.now(), { cache: 'no-store' })).text();
+      const live = html.match(/js\/app\.js\?v=(\d+)/);
+      if (!mine || !live || +live[1] <= +mine[1]) return false;
+      toast('ॲपचा नवीन बदल येतोय…', 'ok');
+      try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (_) {}
+      try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (_) {}
+      location.reload();
+      return true;
+    } catch (_) { return false; }
+  }
   async function refresh() {
     try { await loadData(); route(); } catch (e) { fail(e); }
   }
@@ -1212,7 +1227,7 @@
     $('#overlay').onclick = closeDrawer;
     $('#logoutBtn').onclick = () => S.sb.auth.signOut();
     $('#pwBtn').onclick = () => changePassword(false);
-    $('#refreshBtn').onclick = e => busy(e.currentTarget, refresh);
+    $('#refreshBtn').onclick = e => busy(e.currentTarget, async () => { if (await newVersion()) return; await refresh(); });
     $('#bellBtn').onclick = openNotes;
     $('#view').innerHTML = '<div class="boot" style="min-height:40vh"><div class="spinner"></div></div>';
   }
