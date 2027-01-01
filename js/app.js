@@ -200,7 +200,7 @@
     if (file.size > 10 * 1024 * 1024) return { path: null, error: new Error('File 10 MB पेक्षा मोठी आहे. PDF छोटी करा किंवा फोटो टाका.') };
     if (C.DRIVE_UPLOAD_URL) {
       try {
-        const kind = (path.match(/-(checkin|in|leave|reach|out|product|payment)-/) || [, 'bills'])[1];
+        const kind = (path.match(/-(checkin|in|leave|reach|out|product|payment|partner)-/) || [, 'bills'])[1];
         const j = await drive({ action: 'upload', owner: path.split('/')[0], name: path.split('/').pop(), mime: file.type, kind, data: await toB64(file) });
         return { path: 'gdrive:' + j.id, error: null };
       } catch (e) { return { path: null, error: e }; }
@@ -923,6 +923,7 @@
       const rows = all.filter(r => (!P.st || r.status === P.st) && (!q || `${flatOf(r)} ${r.customer_name} ${r.customer_mobile || ''} ${r.doc_no || ''}`.toLowerCase().includes(q)));
       V.innerHTML = `${crumbs()}<div class="card"><div class="card-head"><h3>${esc(x.name)}</h3><span>${x.mis_url ? `<a class="btn btn-ghost btn-sm" href="${esc(x.mis_url)}" target="_blank" rel="noopener">📊 MIS उघडा</a> ` : ''}${adm ? `<button class="btn btn-ghost btn-sm" data-pedit="pr" data-id="${x.id}">✏ Edit</button> ` : ''}<button class="btn btn-gold btn-sm" data-padd="reg">＋ Registration</button></span></div>
         <div class="sub">${esc([x.location, x.sro && 'SRO: ' + x.sro].filter(Boolean).join(' · '))}</div>${x.mis_url ? '<p class="sub muted">या प्रोजेक्टचा पूर्ण डेटा त्याच्या MIS शीटमध्ये Google Drive वर आहे. ती शीट उघडायला तुमच्या Google खात्याला तिची परवानगी लागते.</p>' : ''}</div>
+        <div id="ptLive">${x.mis_url && sheetIdOf(x.mis_url) ? liveHTML(x) : ''}</div>
         ${kpiRow(regCounts(all), ex.reduce((a, e) => a + +e.amount, 0))}
         ${lineupHTML(all)}
         <div class="card"><div class="card-head"><h3>📋 Registrations (${rows.length})</h3>
@@ -932,6 +933,7 @@
           <td>${r.reg_date ? esc(fmtDate(r.reg_date)) + (r.reg_time ? ' · ' + esc(hm12(r.reg_time)) : '') : '—'}</td><td class="num">${r.stamp_duty ? inr(r.stamp_duty) : '—'} ${r.stamp_paid ? '<span class="badge b-paid">✔</span>' : r.stamp_duty ? '<span class="badge b-rejected">बाकी</span>' : ''}</td>
           <td><span class="badge ${REG_BADGE[r.status]}">${esc(REG_ST[r.status])}</span></td><td>${esc(r.doc_no || '')}</td></tr>`).join('') || emptyRow(7, 'अजून रजिस्ट्रेशन नाही. "＋ Registration" ने टाका.')}</tbody></table></div></div>
         ${expCardHTML(ex, x.builder_id, x.id)}`;
+      if (x.mis_url && sheetIdOf(x.mis_url) && !LIVE[x.id]) loadLive(x);
       const qi = $('#ptQ'), si = $('#ptSt');
       qi.addEventListener('input', () => { P.q = qi.value; const pos = qi.selectionStart; drawPartners(); const n = $('#ptQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} });
       si.addEventListener('input', () => { P.st = si.value; drawPartners(); });
@@ -943,7 +945,125 @@
       const r = e.target.closest('[data-reg]'); if (r) { const reg = PD.rg.find(x => x.id === +r.dataset.reg); if (P.view !== 'pr') { P.pr = reg.project_id; P.b = (PD.pr.find(x => x.id === reg.project_id) || {}).builder_id; } return regDialog(reg); }
       const xc = e.target.closest('[data-bexcancel]'); if (xc) { if (!confirm('हा खर्च Cancel करायचा?')) return; return busy(xc, async () => { const { error } = await S.sb.from('builder_expenses').update({ status: 'cancelled' }).eq('id', +xc.dataset.bexcancel); if (error) return fail(error); toast('Cancel केला', 'ok'); await loadPartners(); drawPartners(); }); }
       const bl = e.target.closest('[data-attphoto]'); if (bl) return openBill(bl.dataset.attphoto);
+      const lv = e.target.closest('[data-live]'); if (lv) { const x = PD.pr.find(y => y.id === P.pr);
+        if (lv.dataset.live === 'reload') { delete LIVE[x.id]; $('#ptLive').innerHTML = liveHTML(x); return loadLive(x); }
+        if (lv.dataset.live === 'tab') { LIVE[x.id].tab = lv.dataset.t; $('#ptLive').innerHTML = liveHTML(x); return; }
+        if (lv.dataset.live === 'unit') return liveUnitDialog(x, lv.dataset.w, lv.dataset.u);
+        if (lv.dataset.live === 'add') return liveUnitDialog(x, '', '', true); }
     };
+  }
+  // ---------- live MIS sheet (read and update through the Drive script; nothing is stored in Supabase) ----------
+  const LIVE = {};
+  const sheetIdOf = u => (String(u || '').match(/\/spreadsheets\/d\/([\w-]{20,})/) || [])[1] || '';
+  const T_TRK = 'E-REG TRACKER', T_DET = 'E REGISTRATION DETAILS', T_COL = 'Collection', T_SUM = 'SUMMARY', T_APP = 'APP TRACKER';
+  // the registration steps kept in the sheet's own APP TRACKER tab: [column, label, kind]
+  const RSTEPS = [['E', 'Draft ready / ड्राफ्ट तयार', 'date'], ['F', 'Stamp duty received / स्टॅम्प ड्युटी आली', 'date'], ['G', 'Stamp duty screenshot', 'file'], ['H', 'Stamp duty paid / भरली', 'date'], ['I', 'e-SBTR received', 'date'], ['J', 'e-SBTR photo', 'file'], ['K', 'Registration done / रजिस्ट्रेशन झालं', 'date']];
+  const SIDX = c => c.charCodeAt(0) - 65;
+  const q1 = t => `'${t}'`;
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  const isoOf = v => { const m = String(v || '').trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})$/); if (!m || !MON[m[2].toLowerCase()]) return '';
+    const y = m[3].length === 2 ? 2000 + +m[3] : +m[3]; return `${y}-${String(MON[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`; };
+  const numOf = v => +String(v || '').replace(/[₹,\s]/g, '') || 0;
+  async function loadLive(x) {
+    const id = sheetIdOf(x.mis_url);
+    try {
+      const j = await drive({ action: 'sheetget', sheet: id, ranges: [`${q1(T_SUM)}!B5:G6`, `${q1(T_SUM)}!B9:I14`, `${q1(T_DET)}!A1:Z500`, `${q1(T_TRK)}!B4:R500`, `${q1(T_COL)}!A1:H500`, `${q1(T_APP)}!A1:N600`] });
+      const d = j.data || {}, get = k => d[Object.keys(d).find(z => z.startsWith(q1(k)))] || null;
+      const det = get(T_DET), trk = get(T_TRK), col = get(T_COL);
+      LIVE[x.id] = { ok: true, tab: (LIVE[x.id] || {}).tab || 'steps', tabs: j.tabs || [], at: new Date(),
+        key: d[`${q1(T_SUM)}!B5:G6`], wing: d[`${q1(T_SUM)}!B9:I14`],
+        detH: det ? det[0] : [], det: det ? det.slice(1).filter(r => r[1] && r[2]) : [],
+        trkH: trk ? trk[0] : [], trk: trk ? trk.slice(2).filter(r => r[1] && r[2]) : [],
+        colH: col ? col[0] : [], col: col ? col.slice(1).filter(r => r[2] && r[3]) : [],
+        app: (get(T_APP) || []).slice(1).filter(r => r[0] && r[1]) };
+    } catch (e) { LIVE[x.id] = { ok: false, err: e.message }; logErr('partners sheetget', e); }
+    if (P.view === 'pr' && P.pr === x.id && $('#ptLive')) $('#ptLive').innerHTML = liveHTML(x);
+  }
+  function liveHTML(x) {
+    const L = LIVE[x.id];
+    if (!L) return `<div class="card"><p class="muted">📊 MIS शीटमधून live माहिती आणतोय…</p></div>`;
+    if (!L.ok) return `<div class="card"><div class="card-head"><h3>📊 Live MIS</h3><button class="btn btn-ghost btn-sm" data-live="reload">↻</button></div>
+      <p class="reason">MIS शीट उघडता आली नाही: ${esc(L.err)}</p><p class="sub muted">शीट ॲपच्या Drive खात्याला (Editor म्हणून) शेअर केलेली आहे आणि Drive स्क्रिप्टची नवी आवृत्ती deploy झाली आहे, हे तपासा.</p></div>`;
+    const stages = {}; L.trk.forEach(r => { const st = r[14] || '—'; stages[st] = (stages[st] || 0) + 1; });
+    const appOf = (w, u) => L.app.find(r => String(r[0]).trim().toUpperCase() === String(w).trim().toUpperCase() && String(r[1]).trim() === String(u).trim());
+    const tab = L.tab, tb = (k, t) => `<button type="button" class="btn btn-sm ${tab === k ? 'btn-gold' : 'btn-ghost'}" data-live="tab" data-t="${k}">${t}</button>`;
+    const key = L.key && L.key.length > 1 ? `<div class="kpis">${L.key[0].slice(0, 6).map((h, i) => kpi(h, L.key[1][i] || '—', '', ['blue', 'green', 'amber', 'red', 'brown', 'green'][i])).join('')}</div>` : '';
+    let body = '';
+    if (tab === 'steps') { const units = []; const seen = new Set();
+      [...L.app.map(r => [r[0], r[1], r[2]]), ...L.trk.map(r => [r[1], r[2], r[3]]), ...L.det.map(r => [r[1], r[2], r[4]])].forEach(([w, u, n]) => { const k = `${String(w).trim().toUpperCase()}-${String(u).trim()}`; if (!seen.has(k)) { seen.add(k); units.push([w, u, n]); } });
+      const stepOf = a => { if (!a) return 'नवीन'; for (let i = RSTEPS.length - 1; i >= 0; i--) if (RSTEPS[i][2] === 'date' && a[SIDX(RSTEPS[i][0])]) return RSTEPS[i][1].split(' /')[0]; return 'नवीन'; };
+      const rows = units.map(([w, u, n]) => ({ w, u, n, a: appOf(w, u) })).sort((p1, p2) => ((p1.a && isoOf(p1.a[3])) || '9').localeCompare((p2.a && isoOf(p2.a[3])) || '9'));
+      body = `<div class="table-wrap"><table><thead><tr><th>Unit</th><th>Name</th><th>Reg. date</th><th>Step / टप्पा</th><th>SD</th><th>e-SBTR</th><th>Remarks</th></tr></thead><tbody>
+      ${rows.map(({ w, u, n, a }) => `<tr class="pt-row" data-live="unit" data-w="${esc(w)}" data-u="${esc(u)}"><td><b>${esc(w)}-${esc(u)}</b></td><td>${esc(n || (a && a[2]) || '')}</td><td>${esc(a ? a[3] : '')}</td>
+        <td><span class="badge ${a && a[SIDX('K')] ? 'b-paid' : a ? 'b-pending' : 'b-nobill'}">${esc(stepOf(a))}</span></td><td>${a && a[SIDX('H')] ? '✅ भरली' : a && a[SIDX('F')] ? '⏳ आली' : '—'}</td><td>${a && a[SIDX('I')] ? '✅' : '—'}</td><td>${esc(a ? a[11] || '' : '')}</td></tr>`).join('')}</tbody></table></div>`; }
+    if (tab === 'trk') body = `<div class="pt-nums" style="margin:0 0 8px">${Object.entries(stages).map(([k, n]) => `<span>${esc(k)} · ${n}</span>`).join('')}</div>
+      <div class="table-wrap"><table><thead><tr><th>Unit</th><th>Name</th><th>Cust. KYC</th><th>Builder KYC</th><th>Submission</th><th>Registration</th><th>Handover</th><th>Stage</th><th class="num">Pending</th><th>Remarks</th></tr></thead><tbody>
+      ${L.trk.map(r => `<tr class="pt-row" data-live="unit" data-w="${esc(r[1])}" data-u="${esc(r[2])}"><td><b>${esc(r[1])}-${esc(r[2])}</b></td><td>${esc(r[3])}</td>${[4, 5, 6, 7, 8].map(i => `<td>${esc(r[i] || '')}</td>`).join('')}
+        <td><span class="badge ${/handed/i.test(r[14]) ? 'b-paid' : 'b-pending'}">${esc(r[14] || '')}</span></td><td class="num">${esc(r[15] || '')}</td><td>${esc(r[16] || '')}</td></tr>`).join('')}</tbody></table></div>`;
+    if (tab === 'det') { const H = L.detH.slice(16, 26);
+      body = `<div class="table-wrap"><table><thead><tr><th>Unit</th><th>Name</th><th>Agreement</th><th class="num">Stamp duty</th>${H.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
+      ${L.det.map(r => `<tr class="pt-row" data-live="unit" data-w="${esc(r[1])}" data-u="${esc(r[2])}"><td><b>${esc(r[1])}-${esc(r[2])}</b></td><td>${esc(r[4])}</td><td>${esc(r[3])}</td><td class="num">${esc(r[13])}</td>
+        ${r.slice(16, 26).map(v => `<td>${/^(done|yes|received|regist)/i.test(v) ? `<span class="badge b-paid">${esc(v)}</span>` : v ? `<span class="badge b-pending">${esc(v)}</span>` : '<span class="muted">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; }
+    if (tab === 'col') { const tot = i => L.col.reduce((a, r) => a + numOf(r[i]), 0);
+      body = `<div class="kpis">${kpi('SDR received', inr(tot(4)), '', 'green')}${kpi('SDR remaining', inr(tot(5)), '', 'red')}${kpi('OCR received', inr(tot(6)), '', 'green')}${kpi('OCR remaining', inr(tot(7)), '', 'red')}</div>
+      <div class="table-wrap"><table><thead><tr><th>Unit</th><th>Name</th>${L.colH.slice(4, 8).map(h => `<th class="num">${esc(h)}</th>`).join('')}</tr></thead><tbody>
+      ${L.col.map(r => `<tr><td><b>${esc(r[2])}-${esc(r[3])}</b></td><td>${esc(r[1])}</td>${[4, 5, 6, 7].map(i => `<td class="num"${i % 2 && numOf(r[i]) > 0 ? ' style="color:var(--red)"' : ''}>${inr(numOf(r[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <p class="sub muted">हे आकडे शीटमधूनच येतात; ॲपमधून बदलता येत नाहीत.</p>`; }
+    if (tab === 'wing' && L.wing) body = `<div class="table-wrap"><table><thead><tr>${L.wing[0].map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${L.wing.slice(1).filter(r => r[0]).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    return `<div class="card pt-live"><div class="card-head"><h3>📊 Live MIS · ${L.det.length} units</h3><span><button class="btn btn-gold btn-sm" data-live="add">＋ Tracker case</button> <button class="btn btn-ghost btn-sm" data-live="reload" title="Refresh">↻</button></span></div>
+      ${key}<div class="filters" style="margin:6px 0 10px">${tb('steps', 'Steps / टप्पे')}${tb('trk', 'Tracker')}${tb('det', 'E-Registration steps')}${tb('col', 'Payments / पैसे')}${L.wing ? tb('wing', 'Wing-wise') : ''}</div>${body}
+      <p class="sub muted">माहिती थेट MIS शीटमधून, ${esc(L.at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))} ला आणली. ओळीवर दाबून अपडेट करा, बदल शीटमध्येच सेव्ह होतो.</p></div>`;
+  }
+  function liveUnitDialog(x, w, u, isNew) {
+    const L = LIVE[x.id]; if (!L || !L.ok) return;
+    const tr = L.trk.find(r => String(r[1]).trim().toUpperCase() === String(w).toUpperCase() && String(r[2]).trim() === String(u));
+    const de = L.det.find(r => String(r[1]).trim().toUpperCase() === String(w).toUpperCase() && String(r[2]).trim() === String(u));
+    const DL = ['F', 'G', 'H', 'I', 'J'], DN = ['Customer KYC', 'Builder KYC', 'Submission', 'Registration', 'Handover'];
+    const SC = ['Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'];
+    const opts = i => { const seen = new Set(L.det.map(r => r[16 + i]).filter(Boolean)); ['DONE', 'PENDING', 'YES', 'NO', 'RECEIVED'].forEach(v => { if (i === 0 ? ['RECEIVED', 'PENDING'].includes(v) : i >= 8 ? ['YES', 'NO'].includes(v) : ['DONE', 'PENDING'].includes(v)) seen.add(v); }); return [...seen]; };
+    modal(isNew ? 'New tracker case / नवीन केस' : `${w}-${u} · ${(de && de[4]) || (tr && tr[3]) || ''}`, `<form class="form" id="lvF">
+      ${isNew ? `<div class="field"><label>Wing</label><input class="input" name="w" required maxlength="5"></div><div class="field"><label>Unit no.</label><input class="input" name="u" required maxlength="10"></div>
+        <div class="field full"><label>Applicant name</label><input class="input" name="n" required></div>` : ''}
+      ${(() => { const a = L.app.find(r => String(r[0]).trim().toUpperCase() === String(w).toUpperCase() && String(r[1]).trim() === String(u)) || [];
+        return `<div class="field full"><b>🧾 Registration steps / टप्पे</b></div>
+        <div class="field"><label>Registration date / तारीख</label><input class="input" type="date" name="sD" value="${isoOf(a[3])}"></div>
+        ${RSTEPS.map(([c, t, k]) => k === 'date' ? `<div class="field"><label class="check"><input type="checkbox" name="c${c}" ${a[SIDX(c)] ? 'checked' : ''}> ${esc(t)}</label><input class="input" type="date" name="s${c}" value="${isoOf(a[SIDX(c)])}"></div>`
+          : `<div class="field"><label>${esc(t)}</label>${/drive\.google\.com\/file\/d\//.test(a[SIDX(c)] || '') ? `<button type="button" class="btn btn-ghost btn-sm" data-lvph="${esc((a[SIDX(c)].match(/\/d\/([\w-]+)/) || [])[1] || '')}">📷 पाहा</button> ` : ''}<input class="input" type="file" name="f${c}" accept="image/*" capture="environment"></div>`).join('')}
+        <div class="field full"><label>Remarks</label><input class="input" name="sL" value="${esc(a[11] || '')}"></div>`; })()}
+      ${tr || isNew ? `<div class="field full"><b>⏱ Tracker (${esc(T_TRK)})</b></div>${DL.map((c, i) => `<div class="field"><label>${DN[i]}</label><input class="input" type="date" name="t${c}" value="${tr ? isoOf(tr[4 + i]) : ''}"></div>`).join('')}
+        <div class="field full"><label>Remarks</label><input class="input" name="tR" value="${esc(tr ? tr[16] || '' : '')}"></div>` : (de ? `<div class="field full"><button type="button" class="btn btn-ghost btn-sm" data-lvadd>＋ हा unit Tracker मध्ये जोडा</button></div>` : '')}
+      ${de ? `<div class="field full"><b>✅ E-Registration steps (${esc(T_DET)})</b></div>${SC.map((c, i) => `<div class="field"><label>${esc(L.detH[16 + i] || c)}</label><select class="input" name="d${c}"><option value="">—</option>${opts(i).map(v => `<option ${de[16 + i] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>`).join('')}` : ''}
+      <p class="sub muted full">Save केल्यावर बदल थेट MIS शीटमध्ये जातो. फक्त या जागा बदलता येतात; बाकीची शीट (formulas, रकमा) तशीच राहते.</p>
+      <div class="form-actions"><button class="btn btn-gold" type="submit">Save to sheet</button></div></form>`, (wrap, close) => {
+      const f = wrap.querySelector('#lvF'), id = sheetIdOf(x.mis_url);
+      wrap.querySelectorAll('[data-lvph]').forEach(b => b.onclick = () => openBill('gdrive:' + b.dataset.lvph));
+      RSTEPS.filter(s0 => s0[2] === 'date').forEach(([c]) => { const cb = f.elements['c' + c], dt = f.elements['s' + c]; cb.addEventListener('change', () => { if (cb.checked && !dt.value) dt.value = today(); if (!cb.checked) dt.value = ''; }); dt.addEventListener('input', () => { cb.checked = !!dt.value; }); });
+      const ad = wrap.querySelector('[data-lvadd]'); if (ad) ad.onclick = () => busy(ad, async () => {
+        await drive({ action: 'sheetadd', sheet: id, tab: T_TRK, wing: w, unit: u, name: de[4] }).catch(fail); close(); delete LIVE[x.id]; $('#ptLive').innerHTML = liveHTML(x); await loadLive(x); toast('Tracker मध्ये जोडलं ✔', 'ok'); });
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
+        const E = f.elements;
+        try {
+          let W = w, U = u;
+          if (isNew) { W = E.w.value.trim().toUpperCase(); U = E.u.value.trim();
+            await drive({ action: 'sheetadd', sheet: id, tab: T_TRK, wing: W, unit: U, name: E.n.value.trim() }); }
+          if (tr || isNew) { const set = {}; DL.forEach(c => { const v = E['t' + c].value, old = tr ? isoOf(tr[4 + DL.indexOf(c)]) : ''; if (v !== old) set[c] = v; });
+            if (E.tR.value.trim() !== (tr ? tr[16] || '' : '')) set.R = E.tR.value.trim();
+            if (Object.keys(set).length) await drive({ action: 'sheetset', sheet: id, tab: T_TRK, wing: W, unit: U, set }); }
+          { const a = L.app.find(r => String(r[0]).trim().toUpperCase() === String(W).toUpperCase() && String(r[1]).trim() === String(U)) || [], set = {};
+            const nm = isNew ? E.n.value.trim() : ((de && de[4]) || (tr && tr[3]) || a[2] || ''); if (nm && nm !== (a[2] || '')) set.C = nm;
+            if (E.sD.value !== isoOf(a[3])) set.D = E.sD.value;
+            RSTEPS.forEach(([c, , k]) => { if (k === 'date') { if (E['s' + c].value !== isoOf(a[SIDX(c)])) set[c] = E['s' + c].value; } });
+            for (const [c, , k] of RSTEPS) if (k === 'file' && E['f' + c].files[0]) { const file = E['f' + c].files[0];
+              const up = await putFile(`${S.me.id}/partner-${W}-${U}-${c}-${Date.now()}.jpg`.replace(/[^\w.\/-]+/g, '_'), file);
+              if (up.error) throw up.error; if (isDrive(up.path)) set[c] = 'https://drive.google.com/file/d/' + up.path.slice(7) + '/view'; }
+            if (E.sL.value.trim() !== (a[11] || '')) set.L = E.sL.value.trim();
+            if (Object.keys(set).length && (Object.keys(set).length > 1 || !set.C)) await drive({ action: 'sheetset', sheet: id, tab: T_APP, wing: W, unit: U, set }); }
+          if (de) { const set = {}; SC.forEach((c, i) => { const v = E['d' + c].value; if (v !== (de[16 + i] || '')) set[c] = v; });
+            if (Object.keys(set).length) await drive({ action: 'sheetset', sheet: id, tab: T_DET, wing: W, unit: U, set }); }
+        } catch (err) { logErr('partners sheetset', err); return fail(err); }
+        close(); toast('MIS शीटमध्ये सेव्ह झालं ✔', 'ok'); delete LIVE[x.id]; $('#ptLive').innerHTML = liveHTML(x); await loadLive(x);
+      }); });
+    });
   }
   function expCardHTML(ex, bid, pid) {
     return `<div class="card"><div class="card-head"><h3>💵 Expenses / खर्च · ${inr(ex.reduce((a, x) => a + +x.amount, 0))}</h3><button class="btn btn-gold btn-sm" data-padd="exp" data-b="${bid}" ${pid ? `data-pr="${pid}"` : ''}>＋ Expense</button></div>
