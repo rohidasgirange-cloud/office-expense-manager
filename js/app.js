@@ -905,7 +905,9 @@
         <div class="pt-grid">${PD.b.filter(b => b.active || adm).map(b => { const prs = PD.pr.filter(x => x.builder_id === b.id); const rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)); const c = regCounts(rows);
           return `<button type="button" class="pt-card" data-pgo="b" data-id="${b.id}"><b>${esc(b.name)}</b>${b.active ? '' : ' <span class="badge b-nobill">बंद</span>'}
             <div class="sub">${esc((b.services || []).join(' · '))}</div><div class="pt-nums"><span>${prs.length} projects</span><span>${c.total} regs</span><span>${c.lineup + c.docs_ready} lineup</span></div></button>`; }).join('') || '<p class="muted">अजून पार्टनर नाहीत.</p>'}</div></div>
+        <div id="ptSum">${partnerStatusHTML()}</div>
         ${lineupHTML(PD.rg)}`;
+      PD.pr.filter(x => x.mis_url && x.active !== false && !LIVE[x.id]).forEach(x => loadLive(x));
     } else if (P.view === 'b') {
       const b = PD.b.find(x => x.id === P.b); if (!b) { P.view = 'list'; return drawPartners(); }
       const prs = PD.pr.filter(x => x.builder_id === b.id), rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)), ex = PD.ex.filter(x => x.builder_id === b.id);
@@ -939,7 +941,7 @@
       si.addEventListener('input', () => { P.st = si.value; drawPartners(); });
     }
     V.onclick = e => {
-      const g = e.target.closest('[data-pgo]'); if (g) { P.view = g.dataset.pgo; if (g.dataset.pgo === 'b') { P.b = +g.dataset.id; } if (g.dataset.pgo === 'pr') { P.pr = +g.dataset.id; P.q = ''; P.st = ''; } if (g.dataset.pgo === 'list') { P.b = null; P.pr = null; } window.scrollTo(0, 0); return drawPartners(); }
+      const g = e.target.closest('[data-pgo]'); if (g) { P.view = g.dataset.pgo; if (g.dataset.pgo === 'b') { P.b = +g.dataset.id; } if (g.dataset.pgo === 'pr') { P.pr = +g.dataset.id; P.q = ''; P.st = ''; const pj = PD.pr.find(y => y.id === P.pr); if (pj) P.b = pj.builder_id; if (g.dataset.s && LIVE[P.pr]) LIVE[P.pr].flt = g.dataset.s; } if (g.dataset.pgo === 'list') { P.b = null; P.pr = null; } window.scrollTo(0, 0); return drawPartners(); }
       const a = e.target.closest('[data-padd]'); if (a) return ({ b: () => builderDialog(null), pr: () => projectDialog(null), reg: () => regDialog(null), exp: () => expDialog(+a.dataset.b, a.dataset.pr ? +a.dataset.pr : null) })[a.dataset.padd]();
       const ed = e.target.closest('[data-pedit]'); if (ed) return ed.dataset.pedit === 'b' ? builderDialog(PD.b.find(x => x.id === +ed.dataset.id)) : projectDialog(PD.pr.find(x => x.id === +ed.dataset.id));
       const r = e.target.closest('[data-reg]'); if (r) { const reg = PD.rg.find(x => x.id === +r.dataset.reg); if (P.view !== 'pr') { P.pr = reg.project_id; P.b = (PD.pr.find(x => x.id === reg.project_id) || {}).builder_id; } return regDialog(reg); }
@@ -947,6 +949,7 @@
       const bl = e.target.closest('[data-attphoto]'); if (bl) return openBill(bl.dataset.attphoto);
       const lv = e.target.closest('[data-live]'); if (lv) { const x = PD.pr.find(y => y.id === P.pr);
         if (lv.dataset.live === 'reload') { delete LIVE[x.id]; $('#ptLive').innerHTML = liveHTML(x); return loadLive(x); }
+        if (lv.dataset.live === 'flt') { LIVE[x.id].flt = lv.dataset.s || null; $('#ptLive').innerHTML = liveHTML(x); return; }
         if (lv.dataset.live === 'tab') { LIVE[x.id].tab = lv.dataset.t; $('#ptLive').innerHTML = liveHTML(x); return; }
         if (lv.dataset.live === 'unit') return liveUnitDialog(x, lv.dataset.w, lv.dataset.u);
         if (lv.dataset.live === 'add') return liveUnitDialog(x, '', '', true); }
@@ -978,6 +981,28 @@
         app: (get(T_APP) || []).slice(1).filter(r => r[0] && r[1]) };
     } catch (e) { LIVE[x.id] = { ok: false, err: e.message }; logErr('partners sheetget', e); }
     if (P.view === 'pr' && P.pr === x.id && $('#ptLive')) $('#ptLive').innerHTML = liveHTML(x);
+    if (P.view === 'list' && $('#ptSum')) $('#ptSum').innerHTML = partnerStatusHTML();
+  }
+  const LDONE = v => /^(done|yes|received|regist|ok|complete)/i.test(String(v || '').trim());
+  function liveStages(L) {
+    const H = (L.detH || []).slice(16, 26).map(h => String(h || '').replace(/\s*\(.*\)\s*/g, '').trim());
+    const rows = L.det.map(r => { const vals = r.slice(16, 26); let i = vals.findIndex((v, k) => H[k] && !LDONE(v));
+      const st = i < 0 ? '✅ Completed / पूर्ण' : `${H[i]} pending`; return { r, st, n: i < 0 ? 99 : i }; });
+    const order = [...new Set(rows.slice().sort((a, b) => a.n - b.n).map(x => x.st))];
+    return { rows, order, cnt: st => rows.filter(x => x.st === st).length };
+  }
+  function partnerStatusHTML() {
+    const prs = PD.pr.filter(x => x.mis_url && x.active !== false); if (!prs.length) return '';
+    const bn = id => (PD.b.find(b => b.id === id) || {}).name || '';
+    return `<div class="card"><div class="card-head"><h3>📊 Partners status / सध्याचं स्टेटस</h3><span class="muted">MIS शीटमधून</span></div>
+      ${prs.map(x => { const L = LIVE[x.id];
+        const body = !L ? '<p class="muted">आणतोय…</p>' : !L.ok ? `<p class="sub muted">शीट उघडता आली नाही (शीट शेअर + स्क्रिप्ट deploy बाकी?)</p>`
+          : !L.det.length ? '<p class="sub muted">या शीटमध्ये E-Registration चा टॅब सापडला नाही.</p>' : liveStatusHTML(x, L, true);
+        return `<div class="pt-sumrow"><button type="button" class="pt-sumh" data-pgo="pr" data-id="${x.id}"><b>${esc(bn(x.builder_id))}</b> · ${esc(x.name)}${L && L.ok && L.det.length ? ` <span class="muted">· ${L.det.length} units</span>` : ''} ›</button>${body}</div>`; }).join('')}</div>`;
+  }
+  function liveStatusHTML(x, L, asLink) {
+    const S0 = liveStages(L); if (!S0.rows.length) return '';
+    return `<div class="pt-st">${S0.order.map(st => `<button type="button" class="pt-stb${L.flt === st ? ' on' : ''}${/Completed/.test(st) ? ' ok' : ''}" ${asLink ? `data-pgo="pr" data-id="${x.id}"` : 'data-live="flt"'} data-s="${esc(st)}"><b>${S0.cnt(st)}</b><span>${esc(st)}</span></button>`).join('')}</div>`;
   }
   function liveHTML(x) {
     const L = LIVE[x.id];
@@ -989,6 +1014,11 @@
     const tab = L.tab, tb = (k, t) => `<button type="button" class="btn btn-sm ${tab === k ? 'btn-gold' : 'btn-ghost'}" data-live="tab" data-t="${k}">${t}</button>`;
     const key = L.key && L.key.length > 1 ? `<div class="kpis">${L.key[0].slice(0, 6).map((h, i) => kpi(h, L.key[1][i] || '—', '', ['blue', 'green', 'amber', 'red', 'brown', 'green'][i])).join('')}</div>` : '';
     let body = '';
+    const SG = liveStages(L), fl = L.flt && SG.rows.filter(z => z.st === L.flt);
+    const stat = SG.rows.length ? `<div class="sub" style="margin:6px 0 4px"><b>सध्याचं स्टेटस</b> <span class="muted">· आकड्यावर दाबा, कस्टमर दिसतील</span></div>${liveStatusHTML(x, L, false)}
+      ${fl ? `<div class="notice" style="margin:8px 0"><div class="card-head" style="margin:0 0 6px"><b>${esc(L.flt)} · ${fl.length} customers</b><button type="button" class="btn btn-ghost btn-sm" data-live="flt" data-s="">✕</button></div>
+        <div class="table-wrap"><table><thead><tr><th>Unit</th><th>Customer</th><th>Mobile</th><th>Agreement</th><th class="num">Stamp duty</th></tr></thead><tbody>
+        ${fl.map(({ r }) => `<tr class="pt-row" data-live="unit" data-w="${esc(r[1])}" data-u="${esc(r[2])}"><td><b>${esc(r[1])}-${esc(r[2])}</b></td><td>${esc(r[4])}</td><td>${r[5] ? `<a href="tel:${esc(String(r[5]).replace(/[^\d+]/g, ''))}">${esc(r[5])}</a>` : ''}</td><td>${esc(r[3])}</td><td class="num">${esc(r[13])}</td></tr>`).join('')}</tbody></table></div></div>` : ''}` : '';
     if (tab === 'steps') { const units = []; const seen = new Set();
       [...L.app.map(r => [r[0], r[1], r[2]]), ...L.trk.map(r => [r[1], r[2], r[3]]), ...L.det.map(r => [r[1], r[2], r[4]])].forEach(([w, u, n]) => { const k = `${String(w).trim().toUpperCase()}-${String(u).trim()}`; if (!seen.has(k)) { seen.add(k); units.push([w, u, n]); } });
       const stepOf = a => { if (!a) return 'नवीन'; for (let i = RSTEPS.length - 1; i >= 0; i--) if (RSTEPS[i][2] === 'date' && a[SIDX(RSTEPS[i][0])]) return RSTEPS[i][1].split(' /')[0]; return 'नवीन'; };
@@ -1011,7 +1041,7 @@
       <p class="sub muted">हे आकडे शीटमधूनच येतात; ॲपमधून बदलता येत नाहीत.</p>`; }
     if (tab === 'wing' && L.wing) body = `<div class="table-wrap"><table><thead><tr>${L.wing[0].map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${L.wing.slice(1).filter(r => r[0]).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     return `<div class="card pt-live"><div class="card-head"><h3>📊 Live MIS · ${L.det.length} units</h3><span><button class="btn btn-gold btn-sm" data-live="add">＋ Tracker case</button> <button class="btn btn-ghost btn-sm" data-live="reload" title="Refresh">↻</button></span></div>
-      ${key}<div class="filters" style="margin:6px 0 10px">${tb('steps', 'Steps / टप्पे')}${tb('trk', 'Tracker')}${tb('det', 'E-Registration steps')}${tb('col', 'Payments / पैसे')}${L.wing ? tb('wing', 'Wing-wise') : ''}</div>${body}
+      ${key}${stat}<div class="filters" style="margin:6px 0 10px">${tb('steps', 'Steps / टप्पे')}${tb('trk', 'Tracker')}${tb('det', 'E-Registration steps')}${tb('col', 'Payments / पैसे')}${L.wing ? tb('wing', 'Wing-wise') : ''}</div>${body}
       <p class="sub muted">माहिती थेट MIS शीटमधून, ${esc(L.at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))} ला आणली. ओळीवर दाबून अपडेट करा, बदल शीटमध्येच सेव्ह होतो.</p></div>`;
   }
   function liveUnitDialog(x, w, u, isNew) {

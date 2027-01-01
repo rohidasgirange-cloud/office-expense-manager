@@ -1,5 +1,5 @@
 // SO Team: keeps the app shell for a quick start; always asks the server first (bypassing the browser's 10-minute cache) so updates show at once.
-const CACHE = 'so-team-v49';
+const CACHE = 'so-team-v50';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/config.js', 'js/app.js', 'js/bot.js', 'logo.png', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
