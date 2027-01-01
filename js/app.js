@@ -851,6 +851,206 @@
 
 
   // =====================================================================
+  //  PARTNERS / पार्टनर्स: builders we work for (E-Registration, CRM) → projects → registrations start to end, and expenses.
+  //  Each project can also open its own MIS sheet in Google Drive (the data there stays in Drive).
+  // =====================================================================
+  const REG_ST = { lineup: 'Lineup / लाईनअप', docs_ready: 'Documents ready / कागदपत्रं तयार', registered: 'Registered / रजिस्टर झालं', index2: 'Index II मिळाला', delivered: 'Delivered / कस्टमरला दिलं', on_hold: 'On hold / थांबलं', cancelled: 'Cancelled / रद्द' };
+  const REG_BADGE = { lineup: 'b-pending', docs_ready: 'b-type', registered: 'b-paid', index2: 'b-paid', delivered: 'b-paid', on_hold: 'b-due', cancelled: 'b-rejected' };
+  const BDEAL = { agreement: 'Agreement / करारनामा', supplementary: 'Supplementary deed', cancellation: 'Cancellation deed', other: 'Other / इतर' };
+  const BEXP_CATS = ['Stamp duty', 'Registration fee', 'Travel / प्रवास', 'Xerox / printing', 'Courier', 'Food / चहा-नाश्ता', 'Other / इतर'];
+  const P = { view: 'list', b: null, pr: null, q: '', st: '', tab: 'partners' };
+  let PD = null;
+  const flatOf = r => `${r.wing ? r.wing + '-' : ''}${r.flat_no}`;
+  async function loadPartners() {
+    const [b, pr, rg, ex] = await Promise.all([
+      S.sb.from('builders').select('*').order('name'),
+      S.sb.from('builder_projects').select('*').order('name'),
+      S.sb.from('builder_regs').select('*').order('id', { ascending: false }).range(0, 4999),
+      S.sb.from('builder_expenses').select('*').order('exp_date', { ascending: false }).range(0, 4999)]);
+    const err = b.error || pr.error || rg.error || ex.error;
+    if (err) throw err;
+    PD = { b: b.data || [], pr: pr.data || [], rg: rg.data || [], ex: (ex.data || []).filter(x => x.status !== 'cancelled') };
+  }
+  const regCounts = rows => { const c = { total: rows.filter(r => r.status !== 'cancelled').length }; Object.keys(REG_ST).forEach(k => c[k] = rows.filter(r => r.status === k).length);
+    c.stamp = rows.filter(r => r.stamp_paid && r.status !== 'cancelled').length; return c; };
+  async function viewPartners() {
+    setTitle('Partners / पार्टनर्स', 'बिल्डर → प्रोजेक्ट → रजिस्ट्रेशन आणि खर्च, सुरुवातीपासून शेवटपर्यंत');
+    $('#view').innerHTML = '<div class="boot" style="min-height:30vh"><div class="spinner"></div></div>';
+    try { await loadPartners(); } catch (e) { $('#view').innerHTML = `<div class="card"><p class="muted">${/builders/.test(e.message || '') ? 'Run builders.sql in Supabase first.' : esc(e.message)}</p></div>`; return; }
+    drawPartners();
+  }
+  function crumbs() {
+    const b = PD.b.find(x => x.id === P.b), pr = PD.pr.find(x => x.id === P.pr);
+    return `<div class="pt-crumbs"><a href="javascript:void 0" data-pgo="list">Partners</a>${b ? ` › <a href="javascript:void 0" data-pgo="b" data-id="${b.id}">${esc(b.name)}</a>` : ''}${pr && P.view === 'pr' ? ` › <b>${esc(pr.name)}</b>` : ''}</div>`;
+  }
+  function kpiRow(c, money) {
+    return `<div class="kpis">${kpi('Registrations', c.total, `${c.lineup} lineup · ${c.docs_ready} docs ready`, 'blue')}${kpi('Stamp duty भरली', c.stamp, `of ${c.total}`, 'amber')}
+      ${kpi('Registered', c.registered + c.index2 + c.delivered, `${c.index2} Index II · ${c.delivered} delivered`, 'green')}${kpi('Expenses / खर्च', inr(money), '', 'red')}</div>`;
+  }
+  function lineupHTML(rows, title) {
+    const t = today(), up = rows.filter(r => r.reg_date && r.reg_date >= t && ['lineup', 'docs_ready', 'on_hold'].includes(r.status)).sort((a, b) => (a.reg_date + (a.reg_time || '')).localeCompare(b.reg_date + (b.reg_time || '')));
+    const prName = id => (PD.pr.find(x => x.id === id) || {}).name || '';
+    return `<div class="card"><div class="card-head"><h3>${title || '📅 Registration lineup / पुढची रजिस्ट्रेशन'} (${up.length})</h3></div>
+      ${up.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Time</th><th>Project</th><th>Flat</th><th>Customer</th><th>Stamp duty</th><th>Status</th></tr></thead><tbody>
+      ${up.slice(0, 60).map(r => `<tr class="pt-row" data-reg="${r.id}"><td><b>${r.reg_date === t ? 'आज' : esc(fmtDate(r.reg_date))}</b></td><td>${r.reg_time ? esc(hm12(r.reg_time)) : '—'}</td><td>${esc(prName(r.project_id))}</td><td><b>${esc(flatOf(r))}</b></td><td>${esc(r.customer_name)}</td>
+        <td>${r.stamp_paid ? '<span class="badge b-paid">भरली ✔</span>' : '<span class="badge b-rejected">बाकी</span>'}</td><td><span class="badge ${REG_BADGE[r.status]}">${esc(REG_ST[r.status])}</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">पुढच्या तारखेचं रजिस्ट्रेशन नाही.</p>'}</div>`;
+  }
+  function drawPartners() {
+    const adm = isAdmin(), V = $('#view');
+    if (P.view === 'list') {
+      const sumEx = PD.ex.reduce((a, x) => a + +x.amount, 0);
+      V.innerHTML = `${kpiRow(regCounts(PD.rg), sumEx)}
+        <div class="card"><div class="card-head"><h3>🤝 Partners / पार्टनर्स (${PD.b.filter(b => b.active).length})</h3>${adm ? '<button class="btn btn-gold btn-sm" data-padd="b">＋ Partner</button>' : ''}</div>
+        <div class="pt-grid">${PD.b.filter(b => b.active || adm).map(b => { const prs = PD.pr.filter(x => x.builder_id === b.id); const rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)); const c = regCounts(rows);
+          return `<button type="button" class="pt-card" data-pgo="b" data-id="${b.id}"><b>${esc(b.name)}</b>${b.active ? '' : ' <span class="badge b-nobill">बंद</span>'}
+            <div class="sub">${esc((b.services || []).join(' · '))}</div><div class="pt-nums"><span>${prs.length} projects</span><span>${c.total} regs</span><span>${c.lineup + c.docs_ready} lineup</span></div></button>`; }).join('') || '<p class="muted">अजून पार्टनर नाहीत.</p>'}</div></div>
+        ${lineupHTML(PD.rg)}`;
+    } else if (P.view === 'b') {
+      const b = PD.b.find(x => x.id === P.b); if (!b) { P.view = 'list'; return drawPartners(); }
+      const prs = PD.pr.filter(x => x.builder_id === b.id), rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)), ex = PD.ex.filter(x => x.builder_id === b.id);
+      V.innerHTML = `${crumbs()}<div class="card"><div class="card-head"><h3>${esc(b.name)}</h3>${adm ? `<span><button class="btn btn-ghost btn-sm" data-pedit="b" data-id="${b.id}">✏ Edit</button> <button class="btn btn-gold btn-sm" data-padd="pr">＋ Project</button></span>` : ''}</div>
+        <div class="sub">${esc((b.services || []).join(' · '))}${b.contact_person ? ' · ' + esc(b.contact_person) : ''}${b.phone ? ' · ' + esc(b.phone) : ''}${b.email ? ' · ' + esc(b.email) : ''}</div>${b.notes ? `<p class="muted">${esc(b.notes)}</p>` : ''}</div>
+        ${kpiRow(regCounts(rows), ex.reduce((a, x) => a + +x.amount, 0))}
+        <div class="card"><div class="card-head"><h3>🏢 Projects (${prs.length})</h3></div><div class="pt-grid">
+        ${prs.map(x => { const c = regCounts(PD.rg.filter(r => r.project_id === x.id)); return `<button type="button" class="pt-card" data-pgo="pr" data-id="${x.id}"><b>${esc(x.name)}</b>${x.active ? '' : ' <span class="badge b-nobill">बंद</span>'}
+          <div class="sub">${esc([x.location, x.sro].filter(Boolean).join(' · '))}${x.mis_url ? ' · 📊 MIS' : ''}</div><div class="pt-nums"><span>${c.total} regs</span><span>${c.lineup + c.docs_ready} lineup</span><span>${c.registered + c.index2 + c.delivered} done</span></div></button>`; }).join('') || '<p class="muted">अजून प्रोजेक्ट नाही.</p>'}</div></div>
+        ${lineupHTML(rows)}${expCardHTML(ex, b.id, null)}`;
+    } else {
+      const x = PD.pr.find(y => y.id === P.pr); if (!x) { P.view = 'list'; return drawPartners(); }
+      const all = PD.rg.filter(r => r.project_id === x.id), ex = PD.ex.filter(e => e.project_id === x.id);
+      const q = P.q.trim().toLowerCase();
+      const rows = all.filter(r => (!P.st || r.status === P.st) && (!q || `${flatOf(r)} ${r.customer_name} ${r.customer_mobile || ''} ${r.doc_no || ''}`.toLowerCase().includes(q)));
+      V.innerHTML = `${crumbs()}<div class="card"><div class="card-head"><h3>${esc(x.name)}</h3><span>${x.mis_url ? `<a class="btn btn-ghost btn-sm" href="${esc(x.mis_url)}" target="_blank" rel="noopener">📊 MIS उघडा</a> ` : ''}${adm ? `<button class="btn btn-ghost btn-sm" data-pedit="pr" data-id="${x.id}">✏ Edit</button> ` : ''}<button class="btn btn-gold btn-sm" data-padd="reg">＋ Registration</button></span></div>
+        <div class="sub">${esc([x.location, x.sro && 'SRO: ' + x.sro].filter(Boolean).join(' · '))}</div>${x.mis_url ? '<p class="sub muted">या प्रोजेक्टचा पूर्ण डेटा त्याच्या MIS शीटमध्ये Google Drive वर आहे. ती शीट उघडायला तुमच्या Google खात्याला तिची परवानगी लागते.</p>' : ''}</div>
+        ${kpiRow(regCounts(all), ex.reduce((a, e) => a + +e.amount, 0))}
+        ${lineupHTML(all)}
+        <div class="card"><div class="card-head"><h3>📋 Registrations (${rows.length})</h3>
+          <div class="filters"><input class="input" id="ptQ" placeholder="Flat / नाव / मोबाईल शोधा" value="${esc(P.q)}" style="max-width:220px"><select class="input" id="ptSt" style="max-width:200px"><option value="">All status</option>${Object.entries(REG_ST).map(([k, v]) => `<option value="${k}"${P.st === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Flat</th><th>Customer</th><th>Type</th><th>Reg. date</th><th class="num">Stamp duty</th><th>Status</th><th>Doc no.</th></tr></thead><tbody>
+        ${rows.map(r => `<tr class="pt-row" data-reg="${r.id}"><td><b>${esc(flatOf(r))}</b></td><td>${esc(r.customer_name)}${r.customer_mobile ? `<div class="sub">${esc(r.customer_mobile)}</div>` : ''}</td><td>${esc((BDEAL[r.deal_type] || '').split(' /')[0])}</td>
+          <td>${r.reg_date ? esc(fmtDate(r.reg_date)) + (r.reg_time ? ' · ' + esc(hm12(r.reg_time)) : '') : '—'}</td><td class="num">${r.stamp_duty ? inr(r.stamp_duty) : '—'} ${r.stamp_paid ? '<span class="badge b-paid">✔</span>' : r.stamp_duty ? '<span class="badge b-rejected">बाकी</span>' : ''}</td>
+          <td><span class="badge ${REG_BADGE[r.status]}">${esc(REG_ST[r.status])}</span></td><td>${esc(r.doc_no || '')}</td></tr>`).join('') || emptyRow(7, 'अजून रजिस्ट्रेशन नाही. "＋ Registration" ने टाका.')}</tbody></table></div></div>
+        ${expCardHTML(ex, x.builder_id, x.id)}`;
+      const qi = $('#ptQ'), si = $('#ptSt');
+      qi.addEventListener('input', () => { P.q = qi.value; const pos = qi.selectionStart; drawPartners(); const n = $('#ptQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} });
+      si.addEventListener('input', () => { P.st = si.value; drawPartners(); });
+    }
+    V.onclick = e => {
+      const g = e.target.closest('[data-pgo]'); if (g) { P.view = g.dataset.pgo; if (g.dataset.pgo === 'b') { P.b = +g.dataset.id; } if (g.dataset.pgo === 'pr') { P.pr = +g.dataset.id; P.q = ''; P.st = ''; } if (g.dataset.pgo === 'list') { P.b = null; P.pr = null; } window.scrollTo(0, 0); return drawPartners(); }
+      const a = e.target.closest('[data-padd]'); if (a) return ({ b: () => builderDialog(null), pr: () => projectDialog(null), reg: () => regDialog(null), exp: () => expDialog(+a.dataset.b, a.dataset.pr ? +a.dataset.pr : null) })[a.dataset.padd]();
+      const ed = e.target.closest('[data-pedit]'); if (ed) return ed.dataset.pedit === 'b' ? builderDialog(PD.b.find(x => x.id === +ed.dataset.id)) : projectDialog(PD.pr.find(x => x.id === +ed.dataset.id));
+      const r = e.target.closest('[data-reg]'); if (r) { const reg = PD.rg.find(x => x.id === +r.dataset.reg); if (P.view !== 'pr') { P.pr = reg.project_id; P.b = (PD.pr.find(x => x.id === reg.project_id) || {}).builder_id; } return regDialog(reg); }
+      const xc = e.target.closest('[data-bexcancel]'); if (xc) { if (!confirm('हा खर्च Cancel करायचा?')) return; return busy(xc, async () => { const { error } = await S.sb.from('builder_expenses').update({ status: 'cancelled' }).eq('id', +xc.dataset.bexcancel); if (error) return fail(error); toast('Cancel केला', 'ok'); await loadPartners(); drawPartners(); }); }
+      const bl = e.target.closest('[data-attphoto]'); if (bl) return openBill(bl.dataset.attphoto);
+    };
+  }
+  function expCardHTML(ex, bid, pid) {
+    return `<div class="card"><div class="card-head"><h3>💵 Expenses / खर्च · ${inr(ex.reduce((a, x) => a + +x.amount, 0))}</h3><button class="btn btn-gold btn-sm" data-padd="exp" data-b="${bid}" ${pid ? `data-pr="${pid}"` : ''}>＋ Expense</button></div>
+      ${ex.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>For</th><th class="num">Amount</th><th>By</th><th></th></tr></thead><tbody>
+      ${ex.slice(0, 100).map(x => { const rg = x.reg_id && PD.rg.find(r => r.id === x.reg_id); const pr = !pid && x.project_id && PD.pr.find(p => p.id === x.project_id);
+        return `<tr><td>${esc(fmtDate(x.exp_date))}</td><td>${esc(x.category)}</td><td>${esc([pr && pr.name, rg && flatOf(rg) + ' ' + rg.customer_name, x.note].filter(Boolean).join(' · '))}</td><td class="num">${inr(x.amount)}</td><td>${esc(personName(x.created_by))}</td>
+          <td>${x.bill_path ? `<button class="btn btn-ghost btn-sm" data-attphoto="${esc(x.bill_path)}">🧾</button>` : ''}${isAdmin() || x.created_by === S.me.id ? ` <button class="btn btn-ghost btn-sm" data-bexcancel="${x.id}">Cancel</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted">अजून खर्च नाही.</p>'}</div>`;
+  }
+  function builderDialog(b) {
+    const sv = ['E-Registration', 'CRM', 'Legal', 'Other'];
+    modal(b ? 'Edit partner' : 'New partner / नवीन पार्टनर', `<form class="form" id="pbF">
+      <div class="field full"><label>Builder / कंपनीचं नाव</label><input class="input" name="name" required value="${esc(b ? b.name : '')}"></div>
+      <div class="field full"><label>Services / आपण काय काम करतो</label><div class="seg">${sv.map(x => `<label><input type="checkbox" name="sv" value="${x}" ${(b ? b.services || [] : ['E-Registration']).includes(x) ? 'checked' : ''}> ${x}</label>`).join('')}</div></div>
+      <div class="field"><label>Contact person</label><input class="input" name="contact_person" value="${esc(b ? b.contact_person || '' : '')}"></div>
+      <div class="field"><label>Phone</label><input class="input" name="phone" value="${esc(b ? b.phone || '' : '')}"></div>
+      <div class="field"><label>Email</label><input class="input" type="email" name="email" value="${esc(b ? b.email || '' : '')}"></div>
+      ${b ? `<div class="field"><label class="check"><input type="checkbox" name="active" ${b.active ? 'checked' : ''}> Active / चालू</label></div>` : ''}
+      <div class="field full"><label>Notes</label><textarea class="input" name="notes" rows="2">${esc(b ? b.notes || '' : '')}</textarea></div>
+      <div class="form-actions"><button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
+      const f = w.querySelector('#pbF');
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+        const row = { name: f.elements.name.value.trim(), services: [...f.querySelectorAll('[name=sv]:checked')].map(i => i.value), contact_person: f.elements.contact_person.value.trim() || null, phone: f.elements.phone.value.trim() || null, email: f.elements.email.value.trim() || null, notes: f.elements.notes.value.trim() || null };
+        if (b) row.active = f.elements.active.checked; else row.active = true;
+        const { data, error } = b ? await S.sb.from('builders').update(row).eq('id', b.id).select() : await S.sb.from('builders').insert(row).select();
+        if (error) return fail(/duplicate|unique/i.test(error.message) ? new Error('या नावाचा पार्टनर आधीच आहे') : error);
+        close(); toast('Saved ✔', 'ok'); await loadPartners(); if (!b && data && data[0]) { P.view = 'b'; P.b = data[0].id; } drawPartners(); }); });
+    });
+  }
+  function projectDialog(x) {
+    modal(x ? 'Edit project' : 'New project / नवीन प्रोजेक्ट', `<form class="form" id="ppF">
+      <div class="field full"><label>Project name</label><input class="input" name="name" required value="${esc(x ? x.name : '')}"></div>
+      <div class="field"><label>Location / ठिकाण</label><input class="input" name="location" value="${esc(x ? x.location || '' : '')}"></div>
+      <div class="field"><label>SRO / रजिस्ट्रेशन ऑफिस</label><input class="input" name="sro" value="${esc(x ? x.sro || '' : '')}" placeholder="e.g. Haveli 12"></div>
+      <div class="field full"><label>MIS sheet link (Google Sheets, ऐच्छिक)</label><input class="input" name="mis" value="${esc(x ? x.mis_url || '' : '')}" placeholder="https://docs.google.com/spreadsheets/d/…"></div>
+      ${x ? `<div class="field"><label class="check"><input type="checkbox" name="active" ${x.active ? 'checked' : ''}> Active / चालू</label></div>` : ''}
+      <div class="form-actions"><button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
+      const f = w.querySelector('#ppF');
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+        const mis = f.elements.mis.value.trim();
+        if (mis && !/^https:\/\/docs\.google\.com\//.test(mis)) return toast('MIS ची लिंक docs.google.com ची हवी', 'err');
+        const row = { name: f.elements.name.value.trim(), location: f.elements.location.value.trim() || null, sro: f.elements.sro.value.trim() || null, mis_url: mis || null };
+        if (x) row.active = f.elements.active.checked; else { row.builder_id = P.b; row.active = true; }
+        const { data, error } = x ? await S.sb.from('builder_projects').update(row).eq('id', x.id).select() : await S.sb.from('builder_projects').insert(row).select();
+        if (error) return fail(error);
+        close(); toast('Saved ✔', 'ok'); await loadPartners(); if (!x && data && data[0]) { P.view = 'pr'; P.pr = data[0].id; } drawPartners(); }); });
+    });
+  }
+  function regDialog(r) {
+    const pr = PD.pr.find(x => x.id === (r ? r.project_id : P.pr)) || {};
+    const v = (k, d = '') => esc(r && r[k] != null ? r[k] : d);
+    modal(r ? `${flatOf(r)} · ${r.customer_name}` : `New registration · ${pr.name || ''}`, `<form class="form" id="prF">
+      <div class="field"><label>Wing</label><input class="input" name="wing" value="${v('wing')}" maxlength="10" placeholder="A"></div>
+      <div class="field"><label>Flat no. (Compulsory)</label><input class="input" name="flat_no" required value="${v('flat_no')}" maxlength="20" placeholder="906"></div>
+      <div class="field full"><label>Customer name (Compulsory)</label><input class="input" name="customer_name" required value="${v('customer_name')}"></div>
+      <div class="field"><label>Mobile</label><input class="input" name="customer_mobile" value="${v('customer_mobile')}" inputmode="tel"></div>
+      <div class="field"><label>Email</label><input class="input" type="email" name="customer_email" value="${v('customer_email')}"></div>
+      <div class="field"><label>Type / प्रकार</label><select class="input" name="deal_type">${Object.entries(BDEAL).map(([k, t]) => `<option value="${k}" ${(r ? r.deal_type : 'agreement') === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+      <div class="field"><label>Agreement value (₹)</label><input class="input" type="number" step="0.01" name="agreement_value" value="${v('agreement_value')}"></div>
+      <div class="field"><label>Stamp duty (₹)</label><input class="input" type="number" step="0.01" name="stamp_duty" value="${v('stamp_duty')}"></div>
+      <div class="field"><label class="check"><input type="checkbox" name="stamp_paid" ${r && r.stamp_paid ? 'checked' : ''}> Stamp duty भरली</label></div>
+      <div class="field"><label>Stamp duty date</label><input class="input" type="date" name="stamp_paid_on" value="${v('stamp_paid_on')}"></div>
+      <div class="field"><label>Challan / GRN no.</label><input class="input" name="stamp_ref" value="${v('stamp_ref')}"></div>
+      <div class="field"><label>Registration fee (₹)</label><input class="input" type="number" step="0.01" name="reg_fee" value="${v('reg_fee')}"></div>
+      <div class="field"><label class="check"><input type="checkbox" name="reg_fee_paid" ${r && r.reg_fee_paid ? 'checked' : ''}> Registration fee भरली</label></div>
+      <div class="field"><label>Registration date / लाईनअप तारीख</label><input class="input" type="date" name="reg_date" value="${v('reg_date')}"></div>
+      <div class="field"><label>Time</label><input class="input" type="time" name="reg_time" value="${r && r.reg_time ? hm(r.reg_time) : ''}"></div>
+      <div class="field"><label>SRO</label><input class="input" name="sro" value="${v('sro', pr.sro || '')}"></div>
+      <div class="field"><label>Status</label><select class="input" name="status">${Object.entries(REG_ST).map(([k, t]) => `<option value="${k}" ${(r ? r.status : 'lineup') === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+      <div class="field"><label>Document no. (रजिस्ट्रेशननंतर)</label><input class="input" name="doc_no" value="${v('doc_no')}"></div>
+      <div class="field"><label>Registered on</label><input class="input" type="date" name="registered_on" value="${v('registered_on')}"></div>
+      <div class="field full"><label>Remarks / शेरा</label><textarea class="input" name="remarks" rows="2">${v('remarks')}</textarea></div>
+      <p class="sub muted full">PAN, आधार नंबर इथे टाकू नका.${r ? ` · शेवटचा बदल: ${esc(personName(r.updated_by || r.created_by))}, ${esc(fmtDateTime(r.updated_at))}` : ''}</p>
+      <div class="form-actions">${r ? `<button class="btn btn-ghost" type="button" data-regexp>＋ Expense</button>` : ''}<button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
+      const f = w.querySelector('#prF');
+      const ex = w.querySelector('[data-regexp]'); if (ex) ex.onclick = () => { close(); expDialog(pr.builder_id, pr.id, r.id); };
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
+        const E = f.elements, num = k => E[k].value === '' ? null : +E[k].value, txt = k => E[k].value.trim() || null;
+        const row = { wing: txt('wing'), flat_no: E.flat_no.value.trim(), customer_name: E.customer_name.value.trim(), customer_mobile: txt('customer_mobile'), customer_email: txt('customer_email'),
+          deal_type: E.deal_type.value, agreement_value: num('agreement_value'), stamp_duty: num('stamp_duty'), stamp_paid: E.stamp_paid.checked, stamp_paid_on: E.stamp_paid_on.value || null, stamp_ref: txt('stamp_ref'),
+          reg_fee: num('reg_fee'), reg_fee_paid: E.reg_fee_paid.checked, reg_date: E.reg_date.value || null, reg_time: E.reg_time.value || null, sro: txt('sro'), status: E.status.value, doc_no: txt('doc_no'), registered_on: E.registered_on.value || null, remarks: txt('remarks') };
+        if (!r) row.project_id = pr.id;
+        const { error } = r ? await S.sb.from('builder_regs').update(row).eq('id', r.id) : await S.sb.from('builder_regs').insert(row);
+        if (error) return fail(error);
+        close(); toast('Saved ✔', 'ok'); await loadPartners(); if (P.view !== 'pr') { P.view = 'pr'; } drawPartners(); }); });
+    });
+  }
+  function expDialog(bid, pid, rid) {
+    const prs = PD.pr.filter(x => x.builder_id === bid), b = PD.b.find(x => x.id === bid) || {};
+    modal(`Expense · ${b.name || ''}`, `<form class="form" id="peF">
+      <div class="field"><label>Date</label><input class="input" type="date" name="d" value="${today()}" max="${today()}" required></div>
+      <div class="field"><label>Amount (₹)</label><input class="input" type="number" step="0.01" min="1" name="amt" required inputmode="decimal"></div>
+      <div class="field"><label>Category</label><select class="input" name="cat">${BEXP_CATS.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+      <div class="field"><label>Project</label><select class="input" name="pr"><option value="">—</option>${prs.map(x => `<option value="${x.id}" ${x.id === pid ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+      <div class="field full"><label>Note</label><input class="input" name="note" placeholder="e.g. A-906 registration, SRO Haveli 12"></div>
+      <div class="field full"><label>Bill photo / PDF (ऐच्छिक)</label><input class="input" type="file" name="bill" accept="image/jpeg,image/png,image/webp,application/pdf"></div>
+      <div class="form-actions"><button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
+      const f = w.querySelector('#peF');
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+        let bill = null; const file = f.elements.bill.files[0];
+        if (file) { const up = await putFile(`${S.me.id}/builder-${Date.now()}-${(file.name || 'bill').replace(/[^\w.]+/g, '_')}`, file); if (up.error) return fail(up.error); bill = up.path; }
+        const row = { builder_id: bid, project_id: f.elements.pr.value ? +f.elements.pr.value : null, reg_id: rid || null, exp_date: f.elements.d.value, amount: +f.elements.amt.value, category: f.elements.cat.value, note: f.elements.note.value.trim() || null, bill_path: bill };
+        const { error } = await S.sb.from('builder_expenses').insert(row);
+        if (error) return fail(error);
+        close(); toast('खर्च टाकला ✔', 'ok'); await loadPartners(); drawPartners(); }); });
+    });
+  }
+
+  // =====================================================================
   //  MY DETAILS / माझी माहिती: compulsory before leave, expenses, stationery
   //  Only that person and Admin see it. Documents go to a private bucket.
   // =====================================================================
@@ -1154,6 +1354,7 @@
       ['work', 'Outdoor work report / बाहेरच्या कामांचा रिपोर्ट', 'report'],
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
       ['gallery', 'Gallery / फोटो', 'list'],
+      ['partners', 'Partners / पार्टनर्स', 'report'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'Salary / पगार', 'income'],
       ['profile', 'Team details / कर्मचारी माहिती', 'team'],
@@ -1177,6 +1378,7 @@
       ['work', 'Outdoor work report / बाहेरच्या कामांचा रिपोर्ट', 'report'],
       ['notices', 'Notice board / सूचना', 'list', 'notices'],
       ['gallery', 'Gallery / फोटो', 'list'],
+      ['partners', 'Partners / पार्टनर्स', 'report'],
       ['calendar', 'Team calendar / कॅलेंडर', 'clock'],
       ['salary', 'My Salary / माझा पगार', 'income'],
       ['Expenses', null],
@@ -1260,7 +1462,7 @@
   function route() {
     if (!S.me || !$('#view')) return;
     const h = (location.hash || '#dashboard').slice(1);
-    const routes = { gallery: viewGallery, dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, calendar: viewCalendar, notices: viewNotices, profile: viewProfile, work: viewWork, 'new-expense': viewNewExpense, expenses: viewExpenses };
+    const routes = { partners: viewPartners, gallery: viewGallery, dashboard: viewDashboard, attendance: viewAttendance, stationery: viewStationery, assets: viewAssets, salary: viewSalary, calendar: viewCalendar, notices: viewNotices, profile: viewProfile, work: viewWork, 'new-expense': viewNewExpense, expenses: viewExpenses };
     if (isAdmin()) Object.assign(routes, { payments: viewPayments, income: viewIncome, approvals: viewApprovals, reports: viewReports, team: viewTeam });
     const key = routes[h] ? h : 'dashboard';
     $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.r === key));
@@ -1522,7 +1724,7 @@
             <div class="field full"><label>Type <span class="mr">/ प्रकार</span></label><select class="input" name="deal_type" required>${dealOpts}</select></div>
             <div class="field full" id="incOther" hidden><label>Kind of work / कामाचा प्रकार</label><input class="input" name="work_type" placeholder="e.g. Rent agreement, MHADA form, NOC"></div>
             <div class="field"><label>Client name <span class="mr">/ ग्राहक</span></label><input class="input" name="client_name" required></div>
-            <div class="field"><label>Project</label><input class="input" name="project" placeholder="e.g. Le Skylark"></div>
+            <div class="field"><label>Project</label><input class="input" name="project" placeholder="e.g. project name"></div>
             <div class="field"><label>Flat / Unit no.</label><input class="input" name="flat_no"></div>
             <div class="field"><label>Amount (₹) <span class="mr">/ रक्कम</span></label><input class="input" type="number" name="total_amount" min="1" step="0.01" required inputmode="decimal"></div>
             <div class="field full"><label>Notes</label><input class="input" name="notes" placeholder="Optional"></div>
@@ -2546,7 +2748,7 @@
           <label><input type="radio" name="ht" value="employee" ${!a || a.holder_type === 'employee' ? 'checked' : ''}> 👤 With an employee</label>
           <label><input type="radio" name="ht" value="site" ${a && a.holder_type === 'site' ? 'checked' : ''}> 📍 At a site / office</label></div></div>
         <div class="field" data-ht="employee"><label>Employee</label><select class="input" name="holder_user">${people}</select></div>
-        <div class="field" data-ht="site"><label>Site / office name</label><input class="input" name="site_name" value="${esc(a ? a.site_name || '' : '')}" placeholder="e.g. Le Skylark site office" list="siteList"><datalist id="siteList">${[...new Set(S.assets.map(x => x.site_name).filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</datalist></div>
+        <div class="field" data-ht="site"><label>Site / office name</label><input class="input" name="site_name" value="${esc(a ? a.site_name || '' : '')}" placeholder="e.g. project site office" list="siteList"><datalist id="siteList">${[...new Set(S.assets.map(x => x.site_name).filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</datalist></div>
         ${a ? `<div class="field"><label>Status</label><select class="input" name="status">${['active', 'returned', 'lost', 'damaged'].map(s => `<option value="${s}" ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>` : ''}` : ''}
       ${a ? '' : `<div class="field full"><label>Photo / फोटो <span class="badge b-pending" id="asPhotoReq">Compulsory</span></label>
         <label class="file-drop"><input type="file" name="photo" accept="image/*"><div class="big">📷 Take a photo or choose from gallery</div></label>
@@ -2956,7 +3158,7 @@
           <div class="seg seg-col">${Object.entries(PLACES).map(([k, v], i) => `<label><input type="radio" name="place" value="${k}" ${i === (kind === 'leave' ? 1 : 0) ? 'checked' : ''}> ${esc(v)}</label>`).join('')}</div></div>
         ${ofcs ? `<div class="field full" data-show="office"><label>Which office? / कोणतं ऑफिस</label><select class="input" name="ofc"><option value="">Select…</option>${(C.OFFICES || []).map(o => `<option ${(S.profiles[S.me.id] || S.me).work_location === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>` : ''}
         <div class="field full" data-show="reg_office"><label>Which registration office? / कुठलं ऑफिस</label><select class="input" name="sro"><option value="">Select…</option>${sros}</select></div>
-        <div class="field full" data-show="outside"><label>Place / site name / ठिकाण</label><input class="input" name="site" placeholder="e.g. Le Skylark site, bank, client's home"></div>
+        <div class="field full" data-show="outside"><label>Place / site name / ठिकाण</label><input class="input" name="site" placeholder="e.g. project site, bank, client's home"></div>
         <div class="field" data-show="away"><label>${kind === 'leave' ? 'साईट बदलण्याचं कारण / कामं <span class="badge b-pending">Compulsory</span>' : 'Purpose / कामं'} <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="purpose" rows="2" placeholder="A-101 Kulkarni agreement&#10;B-202 Patil index copy"></textarea></div>
         <div class="field" data-show="away"><label>Work given by / कोणी काम सांगितलं</label><input class="input" name="assigned" list="ppl" placeholder="Name"><datalist id="ppl">${people}</datalist></div>`
         : lastLeave ? `<div class="notice full">Going to: <b>${esc(placeText(lastLeave.place_mode, lastLeave.place_name))}</b>${lastLeave.purpose ? ` · ${esc(lastLeave.purpose)}` : ''}</div>` : ''}

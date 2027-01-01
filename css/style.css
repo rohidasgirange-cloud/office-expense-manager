@@ -762,3 +762,14 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 #soBot.voice .sob-mic{width:54px;height:54px;font-size:22px;background:linear-gradient(135deg,#7c3aed,#ec4899);border:0}
 #soBot.voice .sob-mic.rec{background:#ef4444}
 .sob-say{margin-left:6px;border:0;background:none;font-size:14px;cursor:pointer;vertical-align:middle}
+/* Partners */
+.pt-crumbs{font-size:13px;margin:0 0 10px;color:var(--brown-800)}
+.pt-crumbs a{color:#7c3aed;text-decoration:none;font-weight:600}
+.pt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.pt-card{text-align:left;border:1px solid var(--line);background:var(--paper);border-radius:14px;padding:12px 14px;cursor:pointer;box-shadow:var(--shadow);font:inherit;color:inherit}
+.pt-card b{font-size:15px}
+.pt-card .sub{margin-top:2px}
+.pt-nums{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pt-nums span{font-size:12px;background:#f3e8ff;color:#6d28d9;border-radius:999px;padding:2px 8px}
+.pt-row{cursor:pointer}
+.pt-row:hover td{background:#faf5ff}
