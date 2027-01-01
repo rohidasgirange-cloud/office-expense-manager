@@ -807,3 +807,13 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 .rcard { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
 .rc-t { font-weight: 700; margin-bottom: 6px; }
 .rcard dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; font-size: 12.5px; } .rcard dt { color: var(--muted); } .rcard dd { margin: 0; word-break: break-word; }
+
+/* MIS sheet tabs as boxes, and a tab drawn like the spreadsheet */
+.sh-boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.sh-box { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font: inherit; cursor: pointer; min-height: 70px; }
+.sh-box span { font-size: 12px; line-height: 1.2; text-align: center; word-break: break-word; } .sh-box.on { background: var(--gold-soft); border-color: var(--gold); font-weight: 700; }
+.sh-wrap { overflow: auto; max-height: 75vh; border: 1px solid #c8c8c8; -webkit-overflow-scrolling: touch; background: #fff; }
+.sh-grid { border-collapse: collapse; table-layout: fixed; font: 12px Arial, sans-serif; color: #000; }
+.sh-grid td { border: 1px solid #e2e2e2; padding: 2px 4px; height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.sh-grid thead th { position: sticky; top: 0; z-index: 2; background: #f8f9fa; color: #5f6368; font-weight: 400; border: 1px solid #c8c8c8; height: 20px; }
+.sh-grid tbody th { position: sticky; left: 0; z-index: 1; background: #f8f9fa; color: #5f6368; font-weight: 400; border: 1px solid #c8c8c8; width: 34px; }

@@ -990,9 +990,12 @@
       const lv = e.target.closest('[data-live]'); if (lv) { const x = PD.pr.find(y => y.id === P.pr);
         if (lv.dataset.live === 'reload') { delete LIVE[x.id]; $('#ptLive').innerHTML = liveHTML(x); return loadLive(x); }
         if (lv.dataset.live === 'flt') { LIVE[x.id].flt = lv.dataset.s || null; $('#ptLive').innerHTML = liveHTML(x); return; }
-        if (lv.dataset.live === 'tab') { LIVE[x.id].tab = lv.dataset.t; if (lv.dataset.t === 'sheet' && !LIVE[x.id].raw) return loadRaw(x, (LIVE[x.id].tabs || [])[0]); $('#ptLive').innerHTML = liveHTML(x); return; }
+        if (lv.dataset.live === 'tab') { LIVE[x.id].tab = lv.dataset.t; $('#ptLive').innerHTML = liveHTML(x); return; }
         if (lv.dataset.live === 'rmore') { LIVE[x.id].rn = (LIVE[x.id].rn || 60) + 100; $('#ptLive').innerHTML = liveHTML(x); return; }
-        if (lv.dataset.live === 'rtab' || lv.dataset.live === 'rq') return;
+        if (lv.dataset.live === 'rtab') return loadRaw(x, lv.dataset.tab);
+        if (lv.dataset.live === 'acf') { const z = (LIVE[x.id].acfList || [])[+lv.dataset.i]; if (!z) return; const av = z.agreement_value;
+          return regDialog(null, { ...z, stamp_duty: av ? stampOf(av, x.stamp_rate != null ? +x.stamp_rate : 6) : null, reg_fee: 30000 }); }
+        if (lv.dataset.live === 'rq') return;
         if (lv.dataset.live === 'unit') return liveUnitDialog(x, lv.dataset.w, lv.dataset.u);
         if (lv.dataset.live === 'add') return liveUnitDialog(x, '', '', true); }
     };
@@ -1019,14 +1022,19 @@
       const d = j.data || {}, get = k => d[Object.keys(d).find(z => z.startsWith(q1(k)))] || null;
       const det = get(T_DET), trk = get(T_TRK), col = get(T_COL);
       const keepTab = (LIVE[x.id] || {}).tab; const hasDet = !!d[Object.keys(d).find(z => z.startsWith(q1(T_DET)))];
-      LIVE[x.id] = { ok: true, tab: keepTab || (hasDet ? 'steps' : 'sheet'), raw: (LIVE[x.id] || {}).raw, rq: (LIVE[x.id] || {}).rq, tabs: j.tabs || [], at: new Date(),
+      LIVE[x.id] = { ok: true, tab: keepTab || 'sheet', raw: (LIVE[x.id] || {}).raw, rq: (LIVE[x.id] || {}).rq, tabs: j.tabs || [], at: new Date(),
         key: d[`${q1(T_SUM)}!B5:G6`], wing: d[`${q1(T_SUM)}!B9:I14`],
         detH: det ? det[0] : [], det: det ? det.slice(1).filter(r => r[1] && r[2]) : [],
         trkH: trk ? trk[0] : [], trk: trk ? trk.slice(2).filter(r => r[1] && r[2]) : [],
         colH: col ? col[0] : [], col: col ? col.slice(1).filter(r => r[2] && r[3]) : [],
         app: (get(T_APP) || []).slice(1).filter(r => r[0] && r[1]) };
     } catch (e) { LIVE[x.id] = { ok: false, err: e.message }; logErr('partners sheetget', e); }
-    if (LIVE[x.id].ok && LIVE[x.id].tab === 'sheet' && !LIVE[x.id].raw) loadRaw(x, (LIVE[x.id].tabs || [])[0]);
+    if (LIVE[x.id].ok && LIVE[x.id].tab === 'sheet' && !LIVE[x.id].raw) LIVE[x.id].raw = {};
+    if (LIVE[x.id].ok) { const at = (LIVE[x.id].tabs || []).find(t => /agreement\s*confirmation/i.test(t) && !/excel/i.test(t));
+      if (at) try { const j = await drive({ action: 'sheetget', sheet: id, ranges: [`${q1(at)}!A1:AZ2000`] }); const d = j.data || {}, k = Object.keys(d)[0], a = k && d[k];
+        if (a && a.length) { const hi = a.findIndex(r => r.some(c => XL_COLS[1][2].test(String(c)))); const head = (a[Math.max(0, hi)] || []).map(c => String(c || '').trim());
+          const map = {}; const used = new Set(); XL_COLS.forEach(([kk, , re]) => { const i = head.findIndex((c, jj) => !used.has(jj) && re.test(c)); map[kk] = i; if (i >= 0) used.add(i); });
+          LIVE[x.id].acf = { tab: at, head, map, rows: a.slice(Math.max(0, hi) + 1).filter(r => r.some(c => String(c).trim())) }; } } catch (e) { logErr('partners acf', e); } }
     if (P.view === 'pr' && P.pr === x.id && $('#ptLive')) $('#ptLive').innerHTML = liveHTML(x);
     if (P.view === 'list' && $('#ptSum')) $('#ptSum').innerHTML = partnerStatusHTML();
   }
@@ -1051,11 +1059,41 @@
     const S0 = liveStages(L); if (!S0.rows.length) return '';
     return `<div class="pt-st">${S0.order.map(st => `<button type="button" class="pt-stb${L.flt === st ? ' on' : ''}${/Completed/.test(st) ? ' ok' : ''}" ${asLink ? `data-pgo="pr" data-id="${x.id}"` : 'data-live="flt"'} data-s="${esc(st)}"><b>${S0.cnt(st)}</b><span>${esc(st)}</span></button>`).join('')}</div>`;
   }
+  // a sheet tab drawn the way the spreadsheet shows it (read only)
+  function sheetGridHTML(F, tab) {
+    const V0 = F.v || []; let nr = V0.length, nc = Math.max(0, ...V0.map(r => r.length));
+    while (nr > 0 && !V0[nr - 1].some(c => String(c).trim())) nr--;
+    while (nc > 0 && !V0.slice(0, nr).some(r => String(r[nc - 1] || '').trim())) nc--;
+    const skip = new Set(), span = {};
+    (F.m || []).forEach(([r, c, rs, cs]) => { if (r >= nr || c >= nc) return; span[`${r},${c}`] = [Math.min(rs, nr - r), Math.min(cs, nc - c)]; for (let i = r; i < r + rs; i++) for (let j = c; j < c + cs; j++) if (i !== r || j !== c) skip.add(`${i},${j}`); });
+    const col = n => { let t = ''; n++; while (n) { const m = (n - 1) % 26; t = String.fromCharCode(65 + m) + t; n = Math.floor((n - 1) / 26); } return t; };
+    const st = (r, c) => { const a = []; const bg = F.bg && F.bg[r] && F.bg[r][c]; if (bg && bg !== '#ffffff') a.push(`background:${bg}`);
+      const fc = F.fc && F.fc[r] && F.fc[r][c]; if (fc && fc !== '#000000') a.push(`color:${fc}`); if (F.fw && F.fw[r] && F.fw[r][c] === 'bold') a.push('font-weight:700');
+      const ha = F.ha && F.ha[r] && F.ha[r][c]; if (/center/.test(ha || '')) a.push('text-align:center'); else if (/right/.test(ha || '')) a.push('text-align:right'); return a.length ? ` style="${a.join(';').replace(/"/g, '')}"` : ''; };
+    return `<div class="sub muted" style="margin:6px 0">${esc(tab)} · शीटमध्ये जसं दिसतं तसं, फक्त बघण्यासाठी · बोटाने बाजूला/खाली सरकवा</div>
+      <div class="sh-wrap"><table class="sh-grid"><colgroup><col style="width:34px">${Array.from({ length: nc }, (_, i) => `<col style="width:${Math.max(40, Math.min(360, (F.w && F.w[i]) || 100))}px">`).join('')}</colgroup>
+      <thead><tr><th></th>${Array.from({ length: nc }, (_, i) => `<th>${col(i)}</th>`).join('')}</tr></thead><tbody>
+      ${Array.from({ length: nr }, (_, r) => `<tr><th>${r + 1}</th>${Array.from({ length: nc }, (_, c) => { const k = `${r},${c}`; if (skip.has(k)) return ''; const sp = span[k];
+        return `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''}${st(r, c)}>${esc(V0[r][c] == null ? '' : V0[r][c])}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
   async function loadRaw(x, tab) {
     const L = LIVE[x.id]; if (!L || !tab) return; L.raw = { tab, loading: true }; if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
-    try { const j = await drive({ action: 'sheetget', sheet: sheetIdOf(x.mis_url), ranges: [`${q1(tab)}!A1:AZ1500`] }); const d = j.data || {}, k = Object.keys(d)[0];
-      L.raw = k && d[k] ? { tab, rows: d[k] } : { tab, err: 'हा टॅब वाचता आला नाही' }; } catch (e) { L.raw = { tab, err: e.message }; }
+    try { const j = await drive({ action: 'sheetget', sheet: sheetIdOf(x.mis_url), tabFull: tab });
+      if (j.full) L.raw = { tab, full: j.full };
+      else { const j2 = await drive({ action: 'sheetget', sheet: sheetIdOf(x.mis_url), ranges: [`${q1(tab)}!A1:AZ1500`] }); const d = j2.data || {}, k = Object.keys(d)[0];
+        L.raw = k && d[k] ? { tab, full: { v: d[k] } } : { tab, err: 'हा टॅब वाचता आला नाही' }; } } catch (e) { L.raw = { tab, err: e.message }; }
     if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
+  }
+  function acfHTML(x, L) {
+    const A = L.acf; if (!A || !A.rows.length) return '';
+    const g = (r, k) => A.map[k] >= 0 ? String(r[A.map[k]] == null ? '' : r[A.map[k]]).trim() : '';
+    const list = A.rows.map(r => { let wg = g(r, 'wing'), fl = g(r, 'flat'); const m = !wg && fl.match(/^([A-Za-z]{1,3})\s*[-/ ]\s*(\w+)$/); if (m) { wg = m[1]; fl = m[2]; }
+      return { wing: wg.toUpperCase(), flat_no: fl, customer_name: g(r, 'name'), customer_mobile: g(r, 'mobile'), agreement_value: xlNum(g(r, 'av')) }; }).filter(z => z.flat_no && z.customer_name);
+    const inReg = z => PD.rg.some(r => r.project_id === x.id && r.status !== 'cancelled' && String(r.wing || '').toUpperCase() === z.wing && String(r.flat_no) === z.flat_no);
+    const seen = new Set(), fresh = list.filter(z => { const k = z.wing + '-' + z.flat_no; if (seen.has(k) || inReg(z)) return false; seen.add(k); return true; });
+    L.acfList = fresh;
+    return `<div class="notice" style="margin:8px 0"><div class="card-head" style="margin:0 0 6px"><b>📝 Agreement Confirmation आले · ${fresh.length} लाईनअपमध्ये नाहीत</b><span class="muted">${list.length} फॉर्म</span></div>
+      ${fresh.length ? `<div class="table-wrap"><table><tbody>${fresh.slice(0, 100).map((z, i) => `<tr><td><b>${esc([z.wing, z.flat_no].filter(Boolean).join('-'))}</b> ${esc(z.customer_name)}</td><td class="num"><button type="button" class="btn btn-gold btn-sm" data-live="acf" data-i="${i}">＋ Lineup</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="sub muted">आलेले सगळे फॉर्म लाईनअपमध्ये आहेत.</p>'}</div>`;
   }
   function liveHTML(x) {
     const L = LIVE[x.id];
@@ -1092,21 +1130,12 @@
       <div class="table-wrap"><table><thead><tr><th>Unit</th><th>Name</th>${L.colH.slice(4, 8).map(h => `<th class="num">${esc(h)}</th>`).join('')}</tr></thead><tbody>
       ${L.col.map(r => `<tr><td><b>${esc(r[2])}-${esc(r[3])}</b></td><td>${esc(r[1])}</td>${[4, 5, 6, 7].map(i => `<td class="num"${i % 2 && numOf(r[i]) > 0 ? ' style="color:var(--red)"' : ''}>${inr(numOf(r[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <p class="sub muted">हे आकडे शीटमधूनच येतात; ॲपमधून बदलता येत नाहीत.</p>`; }
-    if (tab === 'sheet') { const T0 = L.raw || {}, rows = T0.rows || [];
-      const hi = rows.findIndex(r => r.filter(v => String(v).trim()).length >= 3), H = hi >= 0 ? rows[hi] : [], D = hi >= 0 ? rows.slice(hi + 1).filter(r => r.some(v => String(v).trim())) : [];
-      const last = H.reduce((a, v, i) => String(v).trim() ? i : a, 0), cols = Math.max(last, ...D.slice(0, 50).map(r => r.reduce((a, v, i) => String(v).trim() ? i : a, 0))) + 1;
-      const qq = (L.rq || '').toLowerCase(), D2 = qq ? D.filter(r => r.join(' ').toLowerCase().includes(qq)) : D;
-      body = `<div class="filters" style="margin:0 0 8px"><select class="input" data-live="rtab" style="width:auto">${(L.tabs || []).map(t => `<option ${t === T0.tab ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
-        <input class="input" data-live="rq" placeholder="शोधा: नाव, फ्लॅट…" value="${esc(L.rq || '')}" style="max-width:220px"></div>
-        ${!T0.tab ? '<p class="muted">टॅब निवडा.</p>' : T0.loading ? '<p class="muted">शीटमधून आणतोय…</p>' : T0.err ? `<p class="reason">${esc(T0.err)}</p>`
-        : `<div class="sub muted">${esc(T0.tab)} · ${D2.length} · MIS मधून, फक्त बघण्यासाठी</div><div class="rcards">
-          ${D2.slice(0, L.rn || 60).map(r => { const kv = Array.from({ length: cols }, (_, i) => [String(H[i] || '').trim(), String(r[i] == null ? '' : r[i]).trim()]).filter(([h, v]) => v && h);
-            const title = kv.slice(0, 3).map(x => x[1]).join(' · ');
-            return `<div class="rcard"><div class="rc-t">${esc(title)}</div><dl>${kv.slice(3).map(([h, v]) => `<dt>${esc(h)}</dt><dd>${/^(done|yes|received|regist|paid|ok)/i.test(v) ? `<span class="badge b-paid">${esc(v)}</span>` : /^(pending|no|not)/i.test(v) ? `<span class="badge b-pending">${esc(v)}</span>` : esc(v)}</dd>`).join('')}</dl></div>`; }).join('')}</div>
-          ${D2.length > (L.rn || 60) ? `<button type="button" class="btn btn-ghost btn-sm" data-live="rmore">आणखी दाखवा (${D2.length - (L.rn || 60)})</button>` : ''}`}`; }
+    if (tab === 'sheet') { const T0 = L.raw || {};
+      body = `<div class="sh-boxes">${(L.tabs || []).map(t => `<button type="button" class="sh-box${t === T0.tab ? ' on' : ''}" data-live="rtab" data-tab="${esc(t)}">📄<span>${esc(t)}</span></button>`).join('')}</div>
+        ${!T0.tab ? '<p class="muted">वरचा टॅब निवडा.</p>' : T0.loading ? '<p class="muted">शीटमधून आणतोय…</p>' : T0.err ? `<p class="reason">${esc(T0.err)}</p>` : sheetGridHTML(T0.full, T0.tab)}`; }
     if (tab === 'wing' && L.wing) body = `<div class="table-wrap"><table><thead><tr>${L.wing[0].map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${L.wing.slice(1).filter(r => r[0]).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     return `<div class="card pt-live"><div class="card-head"><h3>📊 Live MIS${L.det.length ? ` · ${L.det.length} units` : ''}</h3><span>${L.det.length ? '<button class="btn btn-gold btn-sm" data-live="add">＋ Tracker case</button> ' : ''}<button class="btn btn-ghost btn-sm" data-live="reload" title="Refresh">↻</button></span></div>
-      ${key}${stat}<div class="filters" style="margin:6px 0 10px">${L.det.length ? tb('steps', 'Steps / टप्पे') + tb('trk', 'Tracker') + tb('det', 'E-Registration steps') + tb('col', 'Payments / पैसे') : ''}${L.wing ? tb('wing', 'Wing-wise') : ''}${tb('sheet', '📄 MIS रिपोर्ट्स')}</div>${body}
+      ${key}${stat}${acfHTML(x, L)}<div class="filters" style="margin:6px 0 10px">${L.det.length ? tb('steps', 'Steps / टप्पे') + tb('trk', 'Tracker') + tb('det', 'E-Registration steps') + tb('col', 'Payments / पैसे') : ''}${L.wing ? tb('wing', 'Wing-wise') : ''}${tb('sheet', '📄 MIS शीट्स')}</div>${body}
       <p class="sub muted">माहिती थेट MIS शीटमधून, ${esc(L.at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))} ला आणली. ओळीवर दाबून अपडेट करा, बदल शीटमध्येच सेव्ह होतो.</p></div>`;
   }
   function liveUnitDialog(x, w, u, isNew) {
@@ -1306,14 +1335,14 @@
     try { await drive({ action: 'sheetset', sheet: sheetIdOf(pj.mis_url), tab: T_APP, wing: reg.wing || '-', unit: reg.flat_no, set }); if (LIVE[pj.id]) delete LIVE[pj.id]; }
     catch (e) { logErr('partners mis push', e); toast('MIS शीटमध्ये लिहिता आलं नाही: ' + e.message, 'err'); }
   }
-  function regDialog(r) {
+  function regDialog(r, pre) {
     const inPr = r || (P.view === 'pr' && P.pr);
     let pr = PD.pr.find(x => x.id === (r ? r.project_id : P.pr)) || {};
     const choose = inPr ? [] : PD.pr.filter(x => x.active !== false && (P.view !== 'b' || x.builder_id === P.b));
     if (!inPr && !choose.length) return toast('आधी Partner मध्ये Project टाका / Add a project first', 'err');
     if (!inPr) pr = choose[0];
     const bName = id => (PD.b.find(b => b.id === id) || {}).name || '';
-    const v = (k, d = '') => esc(r && r[k] != null ? r[k] : d);
+    const v = (k, d = '') => esc(r && r[k] != null ? r[k] : pre && pre[k] != null ? pre[k] : d);
     modal(r ? `${flatOf(r)} · ${r.customer_name}` : `New registration${inPr ? ' · ' + (pr.name || '') : ''}`, `<form class="form" id="prF">
       ${inPr ? '' : `<div class="field full"><label>Project / प्रोजेक्ट (Compulsory)</label><select class="input" name="pid">${choose.map(x => `<option value="${x.id}">${esc(x.name)}${P.view === 'b' ? '' : ' · ' + esc(bName(x.builder_id))}</option>`).join('')}</select></div>`}
       <div class="field"><label>Wing</label><input class="input" name="wing" value="${v('wing')}" maxlength="10" placeholder="A"></div>

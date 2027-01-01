@@ -205,6 +205,15 @@ function colNum_(c) { let n = 0; String(c).toUpperCase().split('').forEach(funct
 function sheetGet_(me, req) {
   const ss = projectSheet_(me, req.sheet); if (!ss) return { error: 'This sheet is not linked to a project, or it is not shared with the app account' };
   const out = { tabs: ss.getSheets().map(function (x) { return x.getName(); }), data: {} };
+  if (req.tabFull) {
+    // one whole tab with its look: values, colours, bold, alignment, merged cells, column widths
+    const sh = ss.getSheetByName(String(req.tabFull)); if (!sh) return { error: 'Tab not found' };
+    const nr = Math.min(Math.max(sh.getLastRow(), 1), 1500), nc = Math.min(Math.max(sh.getLastColumn(), 1), 60), rg = sh.getRange(1, 1, nr, nc);
+    out.full = { tab: sh.getName(), v: rg.getDisplayValues(), bg: rg.getBackgrounds(), fc: rg.getFontColors(), fw: rg.getFontWeights(), ha: rg.getHorizontalAlignments(),
+      m: rg.getMergedRanges().map(function (x) { return [x.getRow() - 1, x.getColumn() - 1, x.getNumRows(), x.getNumColumns()]; }),
+      w: Array.from({ length: nc }, function (_, i) { return sh.getColumnWidth(i + 1); }), frozen: sh.getFrozenRows() };
+    return out;
+  }
   (req.ranges || []).slice(0, 8).forEach(function (a1) {
     try { out.data[a1] = ss.getRange(String(a1)).getDisplayValues(); } catch (e) { out.data[a1] = null; }
   });
