@@ -2549,3 +2549,4 @@ alter table public.builder_projects add column if not exists intake text not nul
 -- (applied live as migrations customer_track_links and track_project_address)
 -- Jan 1 2027: stuck-stage alert (pg_cron so-stuck-check daily 10:00 IST, stuck_check(), stage_seen), agreement download for the customer page (track_links.agr_file, track_file(token)), review link per project
 alter table public.builder_projects add column if not exists review_url text check (review_url is null or review_url ~ '^https://');
+-- Jan 1 2027: registration calendar postponements (lineup_moves); 26 January closed for lineups

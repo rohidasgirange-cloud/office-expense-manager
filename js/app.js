@@ -871,6 +871,7 @@
     const err = b.error || pr.error || rg.error || ex.error;
     if (err) throw err;
     PD = { b: b.data || [], pr: pr.data || [], rg: rg.data || [], ex: (ex.data || []).filter(x => x.status !== 'cancelled') };
+    try { const mv = await S.sb.from('lineup_moves').select('*').order('created_at'); PD.mv = mv.data || []; } catch (e) { PD.mv = []; }
   }
   const regCounts = rows => { const c = { total: rows.filter(r => r.status !== 'cancelled').length }; Object.keys(REG_ST).forEach(k => c[k] = rows.filter(r => r.status === k).length);
     c.stamp = rows.filter(r => r.stamp_paid && r.status !== 'cancelled').length; return c; };
@@ -949,7 +950,7 @@
     if (P.view === 'list') {
       const sumEx = PD.ex.reduce((a, x) => a + +x.amount, 0);
       V.innerHTML = `${kpiRow(regCounts(PD.rg), sumEx)}
-        <div class="card"><div class="card-head"><h3>🤝 Partners / पार्टनर्स (${PD.b.filter(b => b.active).length})</h3><span><button class="btn btn-ghost btn-sm" data-pgo="report">📄 Report</button> ${adm ? '<button class="btn btn-gold btn-sm" data-padd="b">＋ Partner</button>' : ''}</span></div>
+        <div class="card"><div class="card-head"><h3>🤝 Partners / पार्टनर्स (${PD.b.filter(b => b.active).length})</h3><span><button class="btn btn-ghost btn-sm" data-pgo="cal">📅 Calendar</button> <button class="btn btn-ghost btn-sm" data-pgo="report">📄 Report</button> ${adm ? '<button class="btn btn-gold btn-sm" data-padd="b">＋ Partner</button>' : ''}</span></div>
         <div class="pt-grid">${PD.b.filter(b => b.active || adm).map(b => { const prs = PD.pr.filter(x => x.builder_id === b.id); const rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)); const c = regCounts(rows);
           return `<button type="button" class="pt-card" data-pgo="b" data-id="${b.id}"><b>${esc(b.name)}</b>${b.active ? '' : ' <span class="badge b-nobill">बंद</span>'}
             <div class="sub">${esc((b.services || []).join(' · '))}</div><div class="pt-nums"><span>${prs.length} projects</span><span>${c.total} regs</span><span>${c.lineup + c.docs_ready} lineup</span></div></button>`; }).join('') || '<p class="muted">अजून पार्टनर नाहीत.</p>'}</div></div>
@@ -957,6 +958,9 @@
         <div id="ptSum">${partnerStatusHTML()}</div>
         ${lineupHTML(PD.rg)}`;
       PD.pr.filter(x => x.mis_url && x.active !== false && !LIVE[x.id]).forEach(x => loadLive(x));
+    } else if (P.view === 'cal') {
+      PD.pr.filter(x => x.mis_url && x.active !== false && !LIVE[x.id]).forEach(x => loadLive(x));
+      V.innerHTML = `${crumbs()}<div id="calBox">${calHTML()}</div>`;
     } else if (P.view === 'report') {
       V.innerHTML = `${crumbs()}<div class="card"><div class="card-head"><h3>📄 Registration report</h3><span><input class="input" type="date" id="rpD" value="${esc(P.rd || today())}" style="width:auto;display:inline-block"> <button class="btn btn-gold btn-sm" id="rpJ">⬇ JPEG</button></span></div>
         <div style="overflow-x:auto"><div id="rpBox" class="rp-box">${regReportHTML(P.rd || today())}</div></div></div>`;
@@ -998,6 +1002,9 @@
     }
     V.onclick = e => {
       const g = e.target.closest('[data-pgo]'); if (g) { P.view = g.dataset.pgo; if (g.dataset.pgo === 'b') { P.b = +g.dataset.id; } if (g.dataset.pgo === 'pr') { P.pr = +g.dataset.id; P.q = ''; P.st = ''; const pj = PD.pr.find(y => y.id === P.pr); if (pj) P.b = pj.builder_id; if (g.dataset.s && LIVE[P.pr]) LIVE[P.pr].flt = g.dataset.s; } if (g.dataset.pgo === 'list') { P.b = null; P.pr = null; } window.scrollTo(0, 0); return drawPartners(); }
+      const cdd = e.target.closest('[data-cald]'); if (cdd) { P.cd = cdd.dataset.cald; $('#calBox').innerHTML = calHTML(); return; }
+      const cmm = e.target.closest('[data-calm]'); if (cmm) { P.cm = cmm.dataset.calm; P.cd = null; $('#calBox').innerHTML = calHTML(); return; }
+      const cpp = e.target.closest('[data-calpp]'); if (cpp) { const en = CAL[+cpp.dataset.calpp]; if (en) postponeDialog(en); return; }
       const tw = e.target.closest('[data-tomwa]'); if (tw) { const z = TOM[+tw.dataset.tomwa]; if (!z) return; return (async () => { const link = await trackLink(z.pj, z.wing, z.flat, z.name);
         waOffer({ kind: 'remind', mobile: z.mobile, name: z.name, unit: z.unit, project: z.pj.name, date: addDaysISO(today(), 1), time: z.time, link, address: z.pj.address, cash: z.pj.lineup_note }); })(); }
       const a = e.target.closest('[data-padd]'); if (a) return ({ b: () => builderDialog(null), pr: () => projectDialog(null), reg: () => regDialog(null), xl: () => regImportDialog(), exp: () => expDialog(+a.dataset.b, a.dataset.pr ? +a.dataset.pr : null) })[a.dataset.padd]();
@@ -1062,6 +1069,7 @@
     if (P.view === 'pr' && P.pr === x.id && $('#ptLive')) $('#ptLive').innerHTML = liveHTML(x);
     if (P.view === 'list' && $('#ptSum')) $('#ptSum').innerHTML = partnerStatusHTML();
     if (P.view === 'list' && $('#ptTom')) $('#ptTom').innerHTML = tomorrowHTML();
+    if (P.view === 'cal' && $('#calBox')) $('#calBox').innerHTML = calHTML();
     if (P.view === 'report' && $('#rpBox')) $('#rpBox').innerHTML = regReportHTML(P.rd || today());
   }
   const LDONE = v => /^(done|yes|received|regist|ok|complete)/i.test(String(v || '').trim());
@@ -1071,6 +1079,53 @@
       const st = i < 0 ? '✅ Completed / पूर्ण' : `${H[i]} pending`; return { r, st, n: i < 0 ? 99 : i }; });
     const order = [...new Set(rows.slice().sort((a, b) => a.n - b.n).map(x => x.st))];
     return { rows, order, cnt: st => rows.filter(x => x.st === st).length };
+  }
+  // registration calendar: every lineup, from the app and the projects' own trackers
+  const CLOSED = d => /-01-26$/.test(d); // 26 January: no lineup
+  function calEntries() {
+    const out = [];
+    PD.rg.filter(r => r.reg_date && r.status !== 'cancelled').forEach(r => { const pj = PD.pr.find(x => x.id === r.project_id) || {};
+      out.push({ src: 'reg', id: r.id, pj, d: r.reg_date, time: r.reg_time, unit: flatOf(r), wing: normW(r.wing), flat: String(r.flat_no), name: r.customer_name, done: !!r.registered_on, mobile: r.customer_mobile }); });
+    PD.pr.forEach(pj => { const L = LIVE[pj.id]; if (!L || !L.rt) return; L.rt.rows.forEach(r => { const d = isoOf(r[12]); if (!d) return;
+      out.push({ src: 'rt', pj, d, unit: `${normW(r[1])}-${r[2]}`, wing: normW(r[1]), flat: String(r[2]).trim(), rawWing: r[1], name: r[3], done: rtDone(r[18]), mobile: rtMobile(L, r[1], r[2]) }); }); });
+    // the old dates of postponed flats
+    (PD.mv || []).forEach(m => { const pj = PD.pr.find(x => x.id === m.project_id) || {};
+      out.push({ src: 'mv', pj, d: m.from_date, to: m.to_date, unit: [m.wing, m.flat_no].filter(Boolean).join('-'), name: m.customer_name, moved: true }); });
+    return out;
+  }
+  const calState = e => e.moved ? 'mv' : e.done ? 'ok' : e.d < today() ? 'late' : 'up';
+  function calHTML() {
+    const m = P.cm || today().slice(0, 7), [yy, mm] = m.split('-').map(Number), first = new Date(yy, mm - 1, 1), days = new Date(yy, mm, 0).getDate();
+    const E = calEntries(), by = {}; E.forEach(e => { (by[e.d] = by[e.d] || []).push(e); });
+    const prev = `${mm === 1 ? yy - 1 : yy}-${String(mm === 1 ? 12 : mm - 1).padStart(2, '0')}`, next = `${mm === 12 ? yy + 1 : yy}-${String(mm === 12 ? 1 : mm + 1).padStart(2, '0')}`;
+    const cells = []; for (let i = 0; i < (first.getDay() + 6) % 7; i++) cells.push('<div class="cl-c cl-e"></div>');
+    for (let dd = 1; dd <= days; dd++) { const d = `${m}-${String(dd).padStart(2, '0')}`, L0 = by[d] || [], late = L0.filter(e => calState(e) === 'late').length, ok = L0.filter(e => calState(e) === 'ok').length, mv = L0.filter(e => e.moved).length, up = L0.length - late - ok - mv;
+      cells.push(`<button type="button" class="cl-c${d === today() ? ' cl-t' : ''}${late ? ' cl-late' : ''}${CLOSED(d) ? ' cl-x' : ''}${P.cd === d ? ' on' : ''}" data-cald="${d}"><b>${dd}</b>${CLOSED(d) ? '<i>बंद</i>' : ''}
+        ${L0.length ? `<span class="cl-n">${late ? `<em class="r">${late}</em>` : ''}${ok ? `<em class="g">${ok}</em>` : ''}${up ? `<em class="b">${up}</em>` : ''}${mv ? `<em class="y">${mv}</em>` : ''}</span>` : ''}</button>`); }
+    const sel = P.cd && by[P.cd] ? by[P.cd].slice().sort((a, b) => String(a.time || '').localeCompare(String(b.time || ''))) : [];
+    CAL = sel;
+    const tag = e => ({ ok: '<span class="badge b-paid">✅ झालं</span>', late: '<span class="badge b-rejected">⚠ राहिलं</span>', mv: `<span class="badge b-pending">↪ Postponed: ${esc(fmtDate(e.to))}</span>`, up: '<span class="badge b-type">📅 लाईनअप</span>' })[calState(e)];
+    return `<div class="card"><div class="card-head"><h3>📅 Registration calendar</h3><span><button class="btn btn-ghost btn-sm" data-calm="${prev}">‹</button> <b>${esc(new Date(yy, mm - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }))}</b> <button class="btn btn-ghost btn-sm" data-calm="${next}">›</button></span></div>
+      <div class="cl-legend"><span><em class="b"></em>लाईनअप</span><span><em class="g"></em>झालं</span><span><em class="r"></em>राहिलं</span><span><em class="y"></em>Postponed</span></div>
+      <div class="cl-grid">${['सोम', 'मंगळ', 'बुध', 'गुरु', 'शुक्र', 'शनि', 'रवि'].map(x => `<div class="cl-h">${x}</div>`).join('')}${cells.join('')}</div></div>
+      ${P.cd ? `<div class="card"><div class="card-head"><h3>${esc(fmtDate(P.cd))} · ${sel.length}</h3>${CLOSED(P.cd) ? '<span class="badge b-rejected">26 जानेवारी: बंद</span>' : ''}</div>
+        ${sel.length ? `<div class="table-wrap"><table><tbody>${sel.map((e, i) => `<tr class="${calState(e) === 'late' ? 'cl-rowlate' : ''}"><td>${e.time ? esc(hm12(e.time)) : '—'}</td><td><b>${esc(e.unit)}</b> ${esc(e.name || '')}<div class="sub muted">${esc(e.pj.name || '')}</div></td><td>${tag(e)}</td>
+          <td class="num">${!e.moved && !e.done ? `<button type="button" class="btn btn-ghost btn-sm" data-calpp="${i}">↪ Postpone</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">या दिवशी लाईनअप नाही.</p>'}</div>` : '<p class="sub muted">तारखेवर दाबा, त्या दिवसाची यादी दिसेल.</p>'}`;
+  }
+  let CAL = [];
+  function postponeDialog(e) {
+    modal(`↪ Postpone · ${e.unit} ${e.name || ''}`, `<form class="form" id="ppDF"><div class="field"><label>नवी तारीख</label><input class="input" type="date" name="d" required min="${today()}"></div>
+      <div class="field"><label>वेळ (ऐच्छिक)</label><input class="input" type="time" name="t"></div><div class="field full"><label>कारण (ऐच्छिक)</label><input class="input" name="why" placeholder="उदा. अर्जदार हजर नव्हते"></div>
+      <div class="form-actions"><button class="btn btn-gold" type="submit">Postpone करा</button></div></form>`, (w, close) => {
+      const f = w.querySelector('#ppDF'); f.addEventListener('submit', ev => { ev.preventDefault(); busy(f.querySelector('button'), async () => {
+        const nd = f.elements.d.value; if (!nd) return; if (CLOSED(nd)) return toast('26 जानेवारीला लाईनअप नाही. दुसरी तारीख निवडा.', 'err');
+        if (e.src === 'reg') { const row = { reg_date: nd }; if (f.elements.t.value) row.reg_time = f.elements.t.value; const { error } = await S.sb.from('builder_regs').update(row).eq('id', e.id); if (error) return fail(error); }
+        else { try { await drive({ action: 'sheetset', sheet: sheetIdOf(e.pj.mis_url), tab: T_RT, wing: e.rawWing, unit: e.flat, set: { M: nd } }); } catch (err) { logErr('postpone rt', err); return fail(err); } }
+        const { error: e2 } = await S.sb.from('lineup_moves').insert({ project_id: e.pj.id, wing: e.wing || null, flat_no: e.flat, customer_name: e.name || null, from_date: e.d, to_date: nd, reason: f.elements.why.value.trim() || null });
+        if (e2) logErr('lineup move', e2);
+        close(); toast(`↪ ${fmtDate(nd)} ला हलवलं`, 'ok'); await loadPartners(); if (e.src === 'rt') await loadRt(e.pj); P.cd = e.d; drawPartners();
+        const link = await trackLink(e.pj, e.wing, e.flat, e.name); waOffer({ kind: 'lineup', mobile: e.mobile, name: e.name, unit: e.unit, project: e.pj.name, date: nd, time: f.elements.t.value, link, address: e.pj.address, cash: e.pj.lineup_note }); }); });
+    });
   }
   // who registers tomorrow: app lineup and the projects' own trackers
   function tomorrowList() {
@@ -1165,6 +1220,7 @@
         waOffer({ kind: link && !rtDone(r[9]) ? 'link' : 'status', status: waStatus(r[3], un, x.name, done, nx ? nx[1] : '', r[12] && !rtDone(r[18]) ? r[12] : ''), mobile: rtMobile(L, w, u), name: r[3], unit: un, project: x.name, date: isoOf(r[12]), link, address: x.address, cash: x.lineup_note }); };
       f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
         const set = {}; RT_COLS.forEach(([c, , k]) => { const nv = f.elements['c' + c].value, ov = r[cIdx(c)] || ''; if (k === 'date' ? nv !== isoOf(ov) : nv !== ov) set[c] = nv; });
+        if (set.M && CLOSED(set.M)) return toast('26 जानेवारीला लाईनअप नाही. दुसरी तारीख निवडा.', 'err');
         const okNow = f.elements.cOK.value === 'APPROVED';
         if (okNow !== !!r._ok) { if (!okNow && !isAdmin()) return toast('मंजुरी काढणं फक्त Admin करू शकतात', 'err');
           if (okNow && !rtDone(f.elements.cJ.value)) return toast('आधी "Draft sent on mail" SENT करा', 'err');
@@ -1190,6 +1246,7 @@
     if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
     if (P.view === 'report' && $('#rpBox')) $('#rpBox').innerHTML = regReportHTML(P.rd || today());
     if (P.view === 'list' && $('#ptTom')) $('#ptTom').innerHTML = tomorrowHTML();
+    if (P.view === 'cal' && $('#calBox')) $('#calBox').innerHTML = calHTML();
     trackSnap(x, L).catch(e => logErr('track snap', e));
     seenStages(x, L).catch(e => logErr('stage seen', e));
   }
@@ -1600,6 +1657,7 @@
         else if (row.registered_on && ['lineup', 'docs_ready'].includes(row.status)) row.status = 'registered';
         else if (row.draft_on && row.status === 'lineup') row.status = 'docs_ready';
         if (E.sd_file.files[0]) { const up = await putFile(`${S.me.id}/reg-partner-sd-${Date.now()}.jpg`, E.sd_file.files[0]); if (up.error) return fail(up.error); row.sd_shot = up.path; }
+        if (row.reg_date && CLOSED(row.reg_date)) return toast('26 जानेवारीला लाईनअप नाही. दुसरी तारीख निवडा.', 'err');
         for (let i = 1; i < RSTEP.length; i++) { const k = RSTEP[i][0], pk = RSTEP[i - 1][0]; const v1 = k in row ? row[k] : r && r[k], v0 = pk in row ? row[pk] : r && r[pk]; if (v1 && !v0) return toast(`आधी "${RSTEP[i - 1][1].split(' / ')[0]}" पूर्ण करा`, 'err'); }
         if (E.esbtr_file.files[0]) { const up = await putFile(`${S.me.id}/reg-partner-esbtr-${Date.now()}.jpg`, E.esbtr_file.files[0]); if (up.error) return fail(up.error); row.esbtr_photo = up.path; if (!row.esbtr_recd_on) row.esbtr_recd_on = today(); }
         if (!r) { if (E.pid) pr = PD.pr.find(x => x.id === +E.pid.value) || pr; row.project_id = pr.id; }
