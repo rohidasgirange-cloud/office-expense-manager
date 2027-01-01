@@ -891,7 +891,7 @@
   function lineupHTML(rows, title) {
     const t = today(), up = rows.filter(r => r.reg_date && r.reg_date >= t && ['lineup', 'docs_ready', 'on_hold'].includes(r.status)).sort((a, b) => (a.reg_date + (a.reg_time || '')).localeCompare(b.reg_date + (b.reg_time || '')));
     const prName = id => (PD.pr.find(x => x.id === id) || {}).name || '';
-    return `<div class="card"><div class="card-head"><h3>${title || '📅 Registration lineup / पुढची रजिस्ट्रेशन'} (${up.length})</h3></div>
+    return `<div class="card"><div class="card-head"><h3>${title || '📅 Registration lineup / पुढची रजिस्ट्रेशन'} (${up.length})</h3><button class="btn btn-gold btn-sm" data-padd="reg">＋ Registration</button></div>
       ${up.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Time</th><th>Project</th><th>Flat</th><th>Customer</th><th>Stamp duty</th><th>Status</th></tr></thead><tbody>
       ${up.slice(0, 60).map(r => `<tr class="pt-row" data-reg="${r.id}"><td><b>${r.reg_date === t ? 'आज' : esc(fmtDate(r.reg_date))}</b></td><td>${r.reg_time ? esc(hm12(r.reg_time)) : '—'}</td><td>${esc(prName(r.project_id))}</td><td><b>${esc(flatOf(r))}</b></td><td>${esc(r.customer_name)}</td>
         <td>${r.stamp_paid ? '<span class="badge b-paid">भरली ✔</span>' : '<span class="badge b-rejected">बाकी</span>'}</td><td><span class="badge ${REG_BADGE[r.status]}">${esc(REG_ST[r.status])}</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">पुढच्या तारखेचं रजिस्ट्रेशन नाही.</p>'}</div>`;
@@ -1112,9 +1112,15 @@
     });
   }
   function regDialog(r) {
-    const pr = PD.pr.find(x => x.id === (r ? r.project_id : P.pr)) || {};
+    const inPr = r || (P.view === 'pr' && P.pr);
+    let pr = PD.pr.find(x => x.id === (r ? r.project_id : P.pr)) || {};
+    const choose = inPr ? [] : PD.pr.filter(x => x.active !== false && (P.view !== 'b' || x.builder_id === P.b));
+    if (!inPr && !choose.length) return toast('आधी Partner मध्ये Project टाका / Add a project first', 'err');
+    if (!inPr) pr = choose[0];
+    const bName = id => (PD.b.find(b => b.id === id) || {}).name || '';
     const v = (k, d = '') => esc(r && r[k] != null ? r[k] : d);
-    modal(r ? `${flatOf(r)} · ${r.customer_name}` : `New registration · ${pr.name || ''}`, `<form class="form" id="prF">
+    modal(r ? `${flatOf(r)} · ${r.customer_name}` : `New registration${inPr ? ' · ' + (pr.name || '') : ''}`, `<form class="form" id="prF">
+      ${inPr ? '' : `<div class="field full"><label>Project / प्रोजेक्ट (Compulsory)</label><select class="input" name="pid">${choose.map(x => `<option value="${x.id}">${esc(x.name)}${P.view === 'b' ? '' : ' · ' + esc(bName(x.builder_id))}</option>`).join('')}</select></div>`}
       <div class="field"><label>Wing</label><input class="input" name="wing" value="${v('wing')}" maxlength="10" placeholder="A"></div>
       <div class="field"><label>Flat no. (Compulsory)</label><input class="input" name="flat_no" required value="${v('flat_no')}" maxlength="20" placeholder="906"></div>
       <div class="field full"><label>Customer name (Compulsory)</label><input class="input" name="customer_name" required value="${v('customer_name')}"></div>
@@ -1138,16 +1144,17 @@
       <p class="sub muted full">PAN, आधार नंबर इथे टाकू नका.${r ? ` · शेवटचा बदल: ${esc(personName(r.updated_by || r.created_by))}, ${esc(fmtDateTime(r.updated_at))}` : ''}</p>
       <div class="form-actions">${r ? `<button class="btn btn-ghost" type="button" data-regexp>＋ Expense</button>` : ''}<button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
       const f = w.querySelector('#prF');
+      if (f.elements.pid) f.elements.pid.onchange = () => { const q = PD.pr.find(x => x.id === +f.elements.pid.value); if (q && q.sro) f.elements.sro.value = q.sro; };
       const ex = w.querySelector('[data-regexp]'); if (ex) ex.onclick = () => { close(); expDialog(pr.builder_id, pr.id, r.id); };
       f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
         const E = f.elements, num = k => E[k].value === '' ? null : +E[k].value, txt = k => E[k].value.trim() || null;
         const row = { wing: txt('wing'), flat_no: E.flat_no.value.trim(), customer_name: E.customer_name.value.trim(), customer_mobile: txt('customer_mobile'), customer_email: txt('customer_email'),
           deal_type: E.deal_type.value, agreement_value: num('agreement_value'), stamp_duty: num('stamp_duty'), stamp_paid: E.stamp_paid.checked, stamp_paid_on: E.stamp_paid_on.value || null, stamp_ref: txt('stamp_ref'),
           reg_fee: num('reg_fee'), reg_fee_paid: E.reg_fee_paid.checked, reg_date: E.reg_date.value || null, reg_time: E.reg_time.value || null, sro: txt('sro'), status: E.status.value, doc_no: txt('doc_no'), registered_on: E.registered_on.value || null, remarks: txt('remarks') };
-        if (!r) row.project_id = pr.id;
+        if (!r) { if (E.pid) pr = PD.pr.find(x => x.id === +E.pid.value) || pr; row.project_id = pr.id; }
         const { error } = r ? await S.sb.from('builder_regs').update(row).eq('id', r.id) : await S.sb.from('builder_regs').insert(row);
         if (error) return fail(error);
-        close(); toast('Saved ✔', 'ok'); await loadPartners(); if (P.view !== 'pr') { P.view = 'pr'; } drawPartners(); }); });
+        close(); toast('Saved ✔', 'ok'); await loadPartners(); if (P.view !== 'pr') { P.view = 'pr'; P.pr = pr.id; P.b = pr.builder_id; } drawPartners(); }); });
     });
   }
   function expDialog(bid, pid, rid) {
