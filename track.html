@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Registration Tracker · Second Opnion</title>
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --brand: #5b2a86; --gold: #c9962b; --gold-soft: #fbf3e2; --green: #16a34a; --green-soft: #e7f7ee; --amber: #f59e0b; --amber-soft: #fff4dc; --ink: #1f2430; --muted: #6b7280; --line: #e7e2d8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif; background: linear-gradient(180deg, #f6f1ff 0, #fff 260px); color: var(--ink); }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 18px 16px 40px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  header img { width: 46px; height: 46px; border-radius: 12px; object-fit: contain; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  header b { display: block; font-size: 16px; } header span { color: var(--muted); font-size: 13px; }
+  .hero { background: #fff; border-radius: 18px; padding: 16px; box-shadow: 0 4px 18px rgba(91,42,134,.08); border: 1px solid var(--line); }
+  .hi { font-size: 14px; color: var(--muted); } .flat { font-size: 24px; font-weight: 800; margin: 2px 0; color: var(--brand); } .proj { font-size: 14px; }
+  .bar { height: 10px; background: #eee9f5; border-radius: 99px; overflow: hidden; margin: 14px 0 6px; } .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--green), #4ade80); border-radius: 99px; transition: width .8s; }
+  .pct { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+  .now { margin-top: 12px; background: var(--amber-soft); border: 1px solid #fcd98a; border-radius: 14px; padding: 12px; }
+  .now .t { font-size: 12px; color: #a16207; font-weight: 700; letter-spacing: .3px; } .now .s { font-size: 16px; font-weight: 700; margin: 2px 0; } .now .d { font-size: 13px; color: #6b4e16; }
+  .done-all { background: var(--green-soft); border-color: #a7e3bf; } .done-all .t { color: var(--green); }
+  h2 { font-size: 15px; margin: 22px 4px 10px; }
+  .road { position: relative; padding-left: 34px; }
+  .road::before { content: ""; position: absolute; left: 13px; top: 6px; bottom: 6px; width: 4px; border-radius: 4px; background: repeating-linear-gradient(180deg, #d9d3e6 0 8px, transparent 8px 14px); }
+  .road .fill { position: absolute; left: 13px; top: 6px; width: 4px; border-radius: 4px; background: var(--green); transition: height .8s; }
+  .st { position: relative; padding: 4px 0 16px; }
+  .st .dot { position: absolute; left: -30px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 3px solid #d9d3e6; display: grid; place-items: center; font-size: 11px; color: #fff; }
+  .st.ok .dot { background: var(--green); border-color: var(--green); }
+  .st.cur .dot { background: var(--amber); border-color: var(--amber); box-shadow: 0 0 0 0 rgba(245,158,11,.6); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 10px rgba(245,158,11,0); } 100% { box-shadow: 0 0 0 0 rgba(245,158,11,0); } }
+  .st .n { font-weight: 700; font-size: 15px; } .st .m { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .st .dt { display: inline-block; font-size: 11.5px; font-weight: 700; color: var(--green); background: var(--green-soft); padding: 1px 8px; border-radius: 99px; margin-left: 6px; }
+  .st .tag { display: inline-block; font-size: 11.5px; font-weight: 700; color: #a16207; background: var(--amber-soft); padding: 1px 8px; border-radius: 99px; margin-left: 6px; }
+  .st.todo { opacity: .55; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 15px; }
+  .big { font-size: 20px; font-weight: 800; color: var(--brand); }
+  .list { margin: 6px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.6; }
+  .btns { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .btn { flex: 1 1 140px; display: inline-flex; justify-content: center; align-items: center; gap: 8px; text-decoration: none; font-weight: 700; padding: 12px; border-radius: 12px; font-size: 15px; }
+  .btn.wa { background: #25d366; color: #fff; } .btn.call { background: var(--brand); color: #fff; } .btn.map { background: var(--gold-soft); color: #7a5410; border: 1px solid #ecd9ae; }
+  .foot { text-align: center; font-size: 12px; color: var(--muted); margin-top: 22px; }
+  .err { text-align: center; padding: 40px 10px; color: var(--muted); }
+  .skel { height: 14px; background: #eee; border-radius: 8px; margin: 10px 0; animation: sk 1.2s infinite; } @keyframes sk { 50% { opacity: .5; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><img src="logo.png" alt=""><div><b>Second Opnion</b><span>E-Registration · तुमच्या फ्लॅटचा ट्रॅकर</span></div></header>
+  <div id="app"><div class="hero"><div class="skel" style="width:40%"></div><div class="skel" style="width:70%;height:22px"></div><div class="skel"></div></div></div>
+  <div class="foot">ही लिंक फक्त तुमच्यासाठी आहे. कृपया इतरांना पाठवू नका.<br>Second Opnion · E-Registration Partner</div>
+</div>
+<script>
+(function () {
+  var SB = 'https://pxeyrsaymmvsxyxphydx.supabase.co', KEY = 'sb_publishable_SCJfAFuWDA2ZeaqfuBmEZg_fo3MmOl8';
+  var PHONE = '917028413919';
+  var SCRIPT = 'https://script.google.com/macros/s/AKfycbylUr6gROFVu2Ncg1EL48StRTed7v44WoqfT4IrPNrPJxlamaRlmV4pbxoa9oQ35Spr/exec';
+  // every stage a customer can see, in order: name, what it means, what is being done while it is the current one, what the customer does
+  var STG = {
+    offer:    ['देकारपत्र मिळालं', 'MHADA चं देकारपत्र (Offer letter) आमच्याकडे आलं.', 'तुमचं देकारपत्र तपासत आहोत.', ''],
+    welcome:  ['वेलकम मेल पाठवला', 'प्रकल्पाची माहिती असलेला वेलकम मेल तुम्हाला पाठवला.', 'तुम्हाला वेलकम मेल पाठवण्याची तयारी सुरू आहे.', ''],
+    acf:      ['Agreement Confirmation फॉर्म', 'तुमचा Agreement Confirmation फॉर्म मिळाला.', 'तुमच्या Agreement Confirmation फॉर्मची वाट पाहत आहोत.', 'वेलकम मेलमधली लिंक उघडून Agreement Confirmation फॉर्म भरा.'],
+    draft:    ['Agreement ड्राफ्ट पाठवला', 'तुमच्या Agreement चा ड्राफ्ट तुम्हाला ईमेलवर पाठवला.', 'तुमचा Agreement ड्राफ्ट तयार करत आहोत.', ''],
+    ok:       ['तुमची मंजुरी', 'तुम्ही ड्राफ्टला मंजुरी दिली.', 'तुमच्या मंजुरीची वाट पाहत आहोत.', 'ईमेलवरचा ड्राफ्ट वाचून नाव, पत्ता आणि रक्कम बरोबर आहे का ते तपासा, आणि मंजुरी कळवा.'],
+    paid:     ['स्टॅम्प ड्युटी भरली', 'स्टॅम्प ड्युटी (e-SBTR) सरकारकडे भरली.', 'स्टॅम्प ड्युटी भरण्याचं काम सुरू आहे.', ''],
+    lineup:   ['रजिस्ट्रेशनची तारीख ठरली', 'रजिस्ट्रेशनची तारीख आणि वेळ ठरली.', 'रजिस्ट्रेशनची तारीख ठरवत आहोत.', ''],
+    reg:      ['रजिस्ट्रेशन झालं', 'तुमचं Agreement रजिस्टर झालं. अभिनंदन!', 'रजिस्ट्रेशनच्या दिवसाची तयारी सुरू आहे.', ''],
+    copy:     ['रजिस्टर्ड Agreement आणि Index-II तयार', 'तुमचं रजिस्टर्ड Agreement आणि Index-II तयार आहे. ऑफिसमधून घेऊन जा.', 'रजिस्टर्ड प्रत आणि Index-II काढत आहोत.', 'ऑफिसमध्ये येऊन तुमचं रजिस्टर्ड Agreement घेऊन जा.'],
+    handover: ['कागदपत्रं तुम्हाला दिली', 'रजिस्टर्ड Agreement ची प्रत तुम्हाला दिली.', 'रजिस्टर्ड कागदपत्रं तयार करून देत आहोत.', '']
+  };
+  var MON = ['जाने', 'फेब्रु', 'मार्च', 'एप्रि', 'मे', 'जून', 'जुलै', 'ऑग', 'सप्टें', 'ऑक्टो', 'नोव्हें', 'डिसें'];
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fd(d) { if (!d) return ''; var m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return String(d); return (+m[3]) + ' ' + MON[+m[2] - 1] + ' ' + m[1]; }
+  function ft(t) { if (!t) return ''; var p = String(t).split(':'), h = +p[0], ap = h < 12 ? 'सकाळी' : h < 17 ? 'दुपारी' : 'संध्याकाळी'; var h12 = h % 12 || 12; return ap + ' ' + h12 + ':' + (p[1] || '00'); }
+  var token = (location.hash || '').replace(/^#/, '').trim();
+  var app = document.getElementById('app');
+  if (!/^[A-Za-z0-9_-]{20,}$/.test(token)) { app.innerHTML = '<div class="err">ही लिंक पूर्ण नाही. WhatsApp वर आलेली पूर्ण लिंक उघडा.</div>'; return; }
+  fetch(SB + '/rest/v1/rpc/track_get', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: token }) })
+    .then(function (r) { return r.json(); }).then(draw).catch(function () { app.innerHTML = '<div class="err">माहिती आणता आली नाही. थोड्या वेळाने पुन्हा उघडा.</div>'; });
+  function draw(x) {
+    if (!x || !x.project) { app.innerHTML = '<div class="err">ही लिंक आता चालू नाही. कृपया आम्हाला संपर्क करा.</div>' + contact(); return; }
+    var st = (x.stages || []).filter(function (s) { return STG[s.k]; });
+    var doneN = 0; st.forEach(function (s, i) { if (s.d) doneN = i + 1; });
+    var cur = doneN < st.length ? doneN : -1, pct = st.length ? Math.round(doneN * 100 / st.length) : 0;
+    var c = cur >= 0 ? STG[st[cur].k] : null;
+    var h = '<div class="hero"><div class="hi">नमस्कार ' + esc(x.name || '') + ' 👋</div><div class="flat">' + esc(x.unit) + '</div><div class="proj">' + esc(x.project) + '</div>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="pct"><span>' + doneN + ' / ' + st.length + ' टप्पे पूर्ण</span><span>' + pct + '%</span></div>' +
+      (c ? '<div class="now"><div class="t">⏳ काम चालू आहे · IN PROCESS</div><div class="s">' + esc(c[0]) + '</div><div class="d">' + esc(c[2]) + '</div>' + (c[3] ? '<div class="d" style="margin-top:6px"><b>तुम्ही करायचं:</b> ' + esc(c[3]) + '</div>' : '') + '</div>'
+         : '<div class="now done-all"><div class="t">✅ पूर्ण</div><div class="s">सगळे टप्पे पूर्ण झाले</div><div class="d">Second Opnion सोबत काम केल्याबद्दल धन्यवाद!</div></div>') + '</div>';
+    if (x.lineup && x.lineup.date) {
+      var addr = x.address || x.lineup.sro || '';
+      h += '<div class="card"><h3>📅 तुमचं रजिस्ट्रेशन</h3><div class="big">' + esc(fd(x.lineup.date)) + (x.lineup.time ? ' · ' + esc(ft(x.lineup.time)) : '') + '</div>' +
+        (addr ? '<div style="margin-top:6px;font-size:14px">📍 ' + esc(addr) + '</div>' : '') +
+        '<div style="margin-top:10px;font-weight:700;font-size:14px">सोबत आणायचं</div><ul class="list"><li>सगळ्या अर्जदारांनी स्वतः हजर राहायचं</li><li>सगळ्या अर्जदारांचं मूळ PAN कार्ड आणि आधार कार्ड</li>' +
+        (x.cash ? '<li>रोख रक्कम: ' + esc(x.cash) + '</li>' : '') + '<li>दिलेल्या वेळेच्या 15 मिनिटं आधी या</li></ul>' +
+        (addr ? '<div class="btns"><a class="btn map" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addr) + '">🗺 नकाशा उघडा</a></div>' : '') + '</div>';
+    }
+    if (x.has_file) h += '<div class="card"><h3>📄 तुमचं रजिस्टर्ड Agreement</h3><div style="font-size:14px;color:#6b7280">तुमच्या Agreement ची PDF इथून डाउनलोड करा.</div><div class="btns"><a class="btn call" href="#" id="dl">⬇ Agreement डाउनलोड करा</a></div><div id="dlm" style="font-size:13px;color:#6b7280;margin-top:6px"></div></div>';
+    h += '<h2>तुमच्या फ्लॅटचा प्रवास</h2><div class="road"><div class="fill" id="fill"></div>';
+    st.forEach(function (s, i) { var g = STG[s.k], cls = s.d ? 'ok' : i === cur ? 'cur' : 'todo';
+      h += '<div class="st ' + cls + '"><div class="dot">' + (s.d ? '✓' : '') + '</div><div class="n">' + esc(g[0]) + (s.d ? (s.d === '✓' ? '' : '<span class="dt">' + esc(fd(s.d)) + '</span>') : i === cur ? '<span class="tag">काम चालू आहे</span>' : '') + '</div>' +
+        '<div class="m">' + esc(s.d ? g[1] : i === cur ? g[2] : 'पुढचा टप्पा') + (s.k === 'reg' && s.d && x.doc_no ? ' · दस्त क्र. ' + esc(x.doc_no) : '') + '</div></div>'; });
+    h += '</div>' + contact() + '<div class="foot" style="margin-top:10px">शेवटचं अपडेट: ' + esc(new Date(x.at || Date.now()).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) + '</div>';
+    app.innerHTML = h;
+    var dl = document.getElementById('dl');
+    if (dl) dl.onclick = function (e) { e.preventDefault(); var m = document.getElementById('dlm'); m.textContent = 'डाउनलोड होत आहे…';
+      fetch(SCRIPT, { method: 'POST', body: JSON.stringify({ action: 'trackfile', track: token }) }).then(function (r) { return r.json(); }).then(function (j) {
+        if (!j || j.error || !j.data) { m.textContent = 'फाईल अजून तयार नाही. आम्हाला संपर्क करा.'; return; }
+        var bin = atob(j.data), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        var url = URL.createObjectURL(new Blob([u8], { type: j.mime || 'application/pdf' })), a = document.createElement('a'); a.href = url; a.download = j.name || 'agreement.pdf'; document.body.appendChild(a); a.click(); a.remove();
+        m.textContent = '✔ डाउनलोड झालं'; setTimeout(function () { URL.revokeObjectURL(url); }, 60000); }).catch(function () { m.textContent = 'डाउनलोड झालं नाही. थोड्या वेळाने पुन्हा करा.'; }); };
+    setTimeout(function () { var rd = app.querySelector('.road'), all = rd.querySelectorAll('.st'), last = null; all.forEach(function (e) { if (e.classList.contains('ok') || e.classList.contains('cur')) last = e; });
+      document.getElementById('fill').style.height = last ? (last.offsetTop + 14) + 'px' : '0'; }, 60);
+  }
+  function contact() { return '<div class="card"><h3>काही शंका?</h3><div style="font-size:14px;color:#6b7280">आमच्या टीमशी थेट बोला.</div><div class="btns"><a class="btn call" href="tel:+' + PHONE + '">📞 कॉल करा</a><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + PHONE + '">💬 WhatsApp</a></div></div>'; }
+})();
+</script>
+</body>
+</html>

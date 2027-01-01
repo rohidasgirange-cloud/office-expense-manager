@@ -36,6 +36,8 @@ const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents || '{}');
+    // a customer's own tracking page: only the one file saved for that flat's link, no login
+    if (req.action === 'trackfile') return out_(trackFile_(req));
     const me = whoAmI_(req.token);
     if (!me || !me.active) return out_({ error: 'Not logged in' });
     if (req.action === 'upload') return out_(upload_(me, req));
@@ -287,4 +289,17 @@ function sub_(parent, name) {
 function authorizeDrive() { DriveApp.getRootFolder(); UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user', { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }); }
 function out_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function trackFile_(req) {
+  const tk = String(req.track || '');
+  if (!/^[A-Za-z0-9_-]{20,}$/.test(tk)) return { error: 'Bad link' };
+  const r = UrlFetchApp.fetch(SUPABASE_URL + '/rest/v1/rpc/track_file', { method: 'post', contentType: 'application/json',
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }, payload: JSON.stringify({ p_token: tk }), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return { error: 'Not available' };
+  const id = JSON.parse(r.getContentText() || 'null');
+  if (!id || !/^[A-Za-z0-9_-]{20,}$/.test(id)) return { error: 'No file yet' };
+  const f = DriveApp.getFileById(id), b = f.getBlob();
+  if (b.getBytes().length > 30 * 1024 * 1024) return { error: 'File too large' };
+  return { name: f.getName(), mime: b.getContentType(), data: Utilities.base64Encode(b.getBytes()) };
 }

@@ -2545,3 +2545,7 @@ alter table public.builder_regs add column if not exists sd_recd_on date, add co
 -- Jan 1 2027: customer approval step, how a project's new registrations arrive
 alter table public.builder_regs add column if not exists cust_ok_on date;
 alter table public.builder_projects add column if not exists intake text not null default 'excel' check (intake in ('excel','form'));
+-- Jan 1 2027: customer tracking links (track.html#token) and the public read function track_get(token); project address + cash note for the lineup message
+-- (applied live as migrations customer_track_links and track_project_address)
+-- Jan 1 2027: stuck-stage alert (pg_cron so-stuck-check daily 10:00 IST, stuck_check(), stage_seen), agreement download for the customer page (track_links.agr_file, track_file(token)), review link per project
+alter table public.builder_projects add column if not exists review_url text check (review_url is null or review_url ~ '^https://');
