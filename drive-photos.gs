@@ -192,8 +192,8 @@ const SHEET_WRITE = {
   // a project's own registration tracker: status dropdowns and dates only (formula columns are left alone)
   'REGISTRATION TRACKER': { key: ['B', 'C'], first: 2, cols: { F: 'text', I: 'text', J: 'text', K: 'text', L: 'text', M: 'date', N: 'text', O: 'text', P: 'text', Q: 'text', R: 'text', S: 'text', T: 'date', U: 'text', V: 'text', W: 'text', X: 'text', AB: 'date' } },
   // the app's own step tab, added to the sheet the first time a step is saved
-  'APP TRACKER': { key: ['A', 'B'], first: 2, upsert: true, cols: { C: 'text', D: 'date', E: 'date', F: 'date', G: 'text', H: 'date', I: 'date', J: 'text', K: 'date', L: 'text', O: 'date', P: 'date' },
-    header: ['Wing', 'Unit No.', 'Applicant Name', 'Registration Date', 'Draft Ready', 'Stamp Duty Received', 'Stamp Duty Screenshot', 'e-SBTR Paid', 'e-SBTR Hard Copy Received', 'e-SBTR Photo', 'Registration Done', 'Remarks', 'Updated By', 'Updated At', 'Registration Copy Received', 'Hard Copy Handed Over'] }
+  'APP TRACKER': { key: ['A', 'B'], first: 2, upsert: true, cols: { C: 'text', D: 'date', E: 'date', F: 'date', G: 'text', H: 'date', I: 'date', J: 'text', K: 'date', L: 'text', O: 'date', P: 'date', Q: 'date', R: 'text' },
+    header: ['Wing', 'Unit No.', 'Applicant Name', 'Registration Date', 'Draft Ready', 'Stamp Duty Received', 'Stamp Duty Screenshot', 'e-SBTR Paid', 'e-SBTR Hard Copy Received', 'e-SBTR Photo', 'Registration Done', 'Remarks', 'Updated By', 'Updated At', 'Registration Copy Received', 'Hard Copy Handed Over', 'Customer Approval', 'Customer Approval (tracker)'] }
 };
 function projectSheet_(me, id) {
   id = String(id || '').replace(/[^\w-]/g, '');

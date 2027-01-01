@@ -1114,7 +1114,8 @@
     ['V', 'Documents download & save', ['PENDING', 'DOWNLOADED & SAVED']], ['W', 'Documents print', ['PENDING', 'DONE']], ['X', 'Documents handover', ['PENDING', 'DONE']], ['AB', 'Handover date', 'date']];
   const cIdx = c => c.split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1;
   const rtDone = v => /^(done|sent|paid|yes|downloaded)/i.test(String(v || '').trim());
-  function rtStep(r) { let last = null; RT_COLS.forEach(([c, t, k]) => { if (Array.isArray(k) && rtDone(r[cIdx(c)])) last = t; }); return last; }
+  function rtStep(r) { let last = null; RT_COLS.forEach(([c, t, k]) => { if (Array.isArray(k) && rtDone(r[cIdx(c)])) last = t; if (c === 'J' && r._ok) last = 'Customer approval'; }); return last; }
+  const rtKey = (w, u) => `${String(w).replace(/\s*WING/i, '').trim().toUpperCase()}-${String(u).trim()}`;
   function rtHTML(x, L) {
     const R = L.rt; if (!R) return '<p class="muted">ट्रॅकर आणतोय…</p>';
     const q0 = (L.rtq || '').toLowerCase(), rows = R.rows.filter(r => !q0 || r.slice(0, 4).join(' ').toLowerCase().includes(q0));
@@ -1131,13 +1132,19 @@
     modal(`${String(w).replace(/\s*WING/i, '')}-${u} · ${r[3] || ''}`, `<form class="form" id="rtF">
       <div class="field full sub muted">AGR. CONF. FORM: <b>${esc(r[6] || '—')}</b> · SDR received: <b>${esc(r[7] || '—')}</b> · Due: <b>${esc(r[24] || '—')}</b> · Payment: <b>${esc(r[25] || '—')}</b></div>
       ${RT_COLS.map(([c, t, k]) => { const v0 = r[cIdx(c)] || '';
-        return `<div class="field"><label>${esc(t)}</label>${Array.isArray(k) ? `<select class="input" name="c${c}">${[...new Set([...k, v0].filter(Boolean))].map(o => `<option ${o === v0 ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+        const okF = c === 'K' ? `<div class="field"><label>Customer approval / कस्टमरची मंजुरी</label><select class="input" name="cOK">${['PENDING', 'APPROVED'].map(o => `<option ${(r._ok ? 'APPROVED' : 'PENDING') === o ? 'selected' : ''}>${o}</option>`).join('')}</select>${r._ok ? `<div class="sub muted">✔ ${esc(r._ok)}</div>` : ''}</div>` : '';
+        return okF + `<div class="field"><label>${esc(t)}</label>${Array.isArray(k) ? `<select class="input" name="c${c}">${[...new Set([...k, v0].filter(Boolean))].map(o => `<option ${o === v0 ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
           : k === 'date' ? `<input class="input" type="date" name="c${c}" value="${isoOf(v0)}">` : `<input class="input" name="c${c}" value="${esc(v0)}">`}</div>`; }).join('')}
       <div class="form-actions"><button class="btn btn-gold" type="submit">Save to MIS</button></div></form>`, (wr, close) => {
       const f = wr.querySelector('#rtF');
       f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
         const set = {}; RT_COLS.forEach(([c, , k]) => { const nv = f.elements['c' + c].value, ov = r[cIdx(c)] || ''; if (k === 'date' ? nv !== isoOf(ov) : nv !== ov) set[c] = nv; });
-        if (!Object.keys(set).length) return close();
+        const okNow = f.elements.cOK.value === 'APPROVED';
+        if (okNow !== !!r._ok) { if (!okNow && !isAdmin()) return toast('मंजुरी काढणं फक्त Admin करू शकतात', 'err');
+          if (okNow && !rtDone(f.elements.cJ.value)) return toast('आधी "Draft sent on mail" SENT करा', 'err');
+          try { await drive({ action: 'sheetset', sheet: sheetIdOf(x.mis_url), tab: T_APP, wing: String(w).replace(/\s*WING/i, '').trim(), unit: u, set: { C: r[3] || '', Q: okNow ? today() : '' } }); } catch (err) { logErr('partners rt ok', err); return fail(err); } }
+        if (set.K && rtDone(set.K) && !(okNow || r._ok)) return toast('आधी Customer approval करा', 'err');
+        if (!Object.keys(set).length) { close(); toast('सेव्ह झालं ✔', 'ok'); return loadRt(x); }
         try { await drive({ action: 'sheetset', sheet: sheetIdOf(x.mis_url), tab: T_RT, wing: w, unit: u, set }); } catch (err) { logErr('partners rt set', err); return fail(err); }
         close(); toast('MIS ट्रॅकरमध्ये सेव्ह झालं ✔', 'ok'); await loadRt(x); }); });
     });
@@ -1145,7 +1152,10 @@
   async function loadRt(x) {
     const L = LIVE[x.id]; if (!L) return;
     try { const j = await drive({ action: 'sheetget', sheet: sheetIdOf(x.mis_url), ranges: [`${q1(T_RT)}!A1:AB1500`] }); const d = j.data || {}, k = Object.keys(d)[0], a = (k && d[k]) || [];
-      L.rt = { rows: a.slice(1).filter(r => String(r[2] || '').trim() && String(r[3] || '').trim()) }; } catch (e) { L.rt = { rows: [] }; logErr('partners rt get', e); }
+      L.rt = { rows: a.slice(1).filter(r => String(r[2] || '').trim() && String(r[3] || '').trim()) };
+      const j2 = await drive({ action: 'sheetget', sheet: sheetIdOf(x.mis_url), ranges: [`${q1(T_APP)}!A1:R1500`] }); const d2 = j2.data || {}, k2 = Object.keys(d2)[0], ap = (k2 && d2[k2]) || [];
+      const ok = {}; ap.slice(1).forEach(r => { if (r[16] || r[17]) ok[rtKey(r[0], r[1])] = r[16] || r[17]; }); L.rt.rows.forEach(r => { r._ok = ok[rtKey(r[1], r[2])] || ''; });
+    } catch (e) { L.rt = L.rt || { rows: [] }; logErr('partners rt get', e); }
     if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
     if (P.view === 'report' && $('#rpBox')) $('#rpBox').innerHTML = regReportHTML(P.rd || today());
   }
@@ -1288,6 +1298,7 @@
       <div class="field full"><label>Project name</label><input class="input" name="name" required value="${esc(x ? x.name : '')}"></div>
       <div class="field"><label>Location / ठिकाण</label><input class="input" name="location" value="${esc(x ? x.location || '' : '')}"></div>
       <div class="field"><label>SRO / रजिस्ट्रेशन ऑफिस</label><input class="input" name="sro" value="${esc(x ? x.sro || '' : '')}" placeholder="e.g. Haveli 12"></div>
+      <div class="field"><label>नवीन रजिस्ट्रेशन कसं येतं</label><select class="input" name="intake"><option value="excel" ${!x || (x.intake || 'excel') === 'excel' ? 'selected' : ''}>बिल्डरची Excel upload</option><option value="form" ${x && x.intake === 'form' ? 'selected' : ''}>Agreement Confirmation फॉर्म</option></select></div>
       <div class="field"><label>Stamp duty rate / स्टॅम्प ड्युटी (%)</label><input class="input" type="number" step="0.01" min="0" max="20" name="srate" value="${esc(x && x.stamp_rate != null ? x.stamp_rate : 6)}"></div>
       <div class="field full"><label>MIS sheet link (Google Sheets, ऐच्छिक)</label><input class="input" name="mis" value="${esc(x ? x.mis_url || '' : '')}" placeholder="https://docs.google.com/spreadsheets/d/…"></div>
       ${(() => { const ppl = activePeople(), op = (sel) => `<option value="">— कोणीही —</option>${ppl.map(q => `<option value="${q.id}" ${sel === q.id ? 'selected' : ''}>${esc(realName(q) || q.email)}</option>`).join('')}`;
@@ -1302,7 +1313,7 @@
       f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
         const mis = f.elements.mis.value.trim();
         if (mis && !/^https:\/\/docs\.google\.com\//.test(mis)) return toast('MIS ची लिंक docs.google.com ची हवी', 'err');
-        const row = { name: f.elements.name.value.trim(), location: f.elements.location.value.trim() || null, sro: f.elements.sro.value.trim() || null, mis_url: mis || null, stamp_rate: f.elements.srate.value === '' ? 6 : +f.elements.srate.value, reg_owner: f.elements.owner.value || null,
+        const row = { name: f.elements.name.value.trim(), location: f.elements.location.value.trim() || null, sro: f.elements.sro.value.trim() || null, mis_url: mis || null, stamp_rate: f.elements.srate.value === '' ? 6 : +f.elements.srate.value, reg_owner: f.elements.owner.value || null, intake: f.elements.intake.value,
           esbtr_users: [...f.querySelectorAll('[name=eu]:checked')].map(c => c.value), wing_owners: {} };
         for (let i = 0; i < 4; i++) { const wg = f.elements['ww' + i].value.trim().toUpperCase(), id = f.elements['wp' + i].value; if (wg && id) row.wing_owners[wg] = id; }
         if (x) row.active = f.elements.active.checked; else { row.builder_id = P.b; row.active = true; }
@@ -1334,8 +1345,8 @@
   const xlTime = v => { if (typeof v === 'number' && v < 1) { const mi = Math.round(v * 1440); return `${String(Math.floor(mi / 60)).padStart(2, '0')}:${String(mi % 60).padStart(2, '0')}`; } if (isDate(v)) return `${String(v.getHours()).padStart(2, '0')}:${String(v.getMinutes()).padStart(2, '0')}`;
     const m = String(v || '').match(/(\d{1,2})[:.](\d{2})\s*(am|pm)?/i); if (!m) return null; let h = +m[1]; if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12; if (m[3] && /am/i.test(m[3]) && h === 12) h = 0; return `${String(h).padStart(2, '0')}:${m[2]}`; };
   function regImportDialog() {
-    const choose = PD.pr.filter(x => x.active !== false && (P.view !== 'b' || x.builder_id === P.b) && (P.view !== 'pr' || x.id === P.pr));
-    if (!choose.length) return toast('आधी Partner मध्ये Project टाका / Add a project first', 'err');
+    const choose = PD.pr.filter(x => x.active !== false && (x.intake || 'excel') === 'excel' && (P.view !== 'b' || x.builder_id === P.b) && (P.view !== 'pr' || x.id === P.pr));
+    if (!choose.length) return toast('या प्रोजेक्टमध्ये Excel upload नाही. Agreement Confirmation फॉर्मवरून किंवा ＋ Registration ने टाका.', 'err');
     const bName = id => (PD.b.find(b => b.id === id) || {}).name || '';
     let rows = [], head = [], map = {};
     modal('📥 Excel upload · Registration lineup', `<form class="form" id="xlF">
@@ -1390,7 +1401,7 @@
         (async () => { for (const r0 of PD.rg.filter(r => r.project_id === pid && list.some(x => x.flat_no === String(r.flat_no) && String(x.wing || '') === String(r.wing || '').toUpperCase()))) await pushToMis(r0); })(); P.view = 'pr'; P.pr = pid; P.b = pj().builder_id; drawPartners(); }); });
     });
   }
-  const RSTEP = [['draft_on', 'Draft ready / ड्राफ्ट तयार'], ['sd_recd_on', 'Stamp duty received / स्टॅम्प ड्युटी आली'], ['esbtr_paid_on', 'e-SBTR paid / भरलं'], ['esbtr_recd_on', 'e-SBTR hard copy received / मिळालं'],
+  const RSTEP = [['draft_on', 'Draft sent / ड्राफ्ट पाठवला'], ['cust_ok_on', 'Customer approval / कस्टमरची मंजुरी'], ['sd_recd_on', 'Stamp duty received / स्टॅम्प ड्युटी आली'], ['esbtr_paid_on', 'e-SBTR paid / भरलं'], ['esbtr_recd_on', 'e-SBTR hard copy received / मिळालं'],
     ['registered_on', 'Registration done / झालं'], ['regcopy_on', 'Registration copy received'], ['handover_on', 'Hard copy handed over / दिली']];
   const regOwner = (pr, wing) => ((pr && pr.wing_owners) || {})[String(wing || '').trim().toUpperCase()] || (pr && pr.reg_owner) || null;
   const rStep = r => { for (let i = RSTEP.length - 1; i >= 0; i--) if (r[RSTEP[i][0]]) return { i, t: RSTEP[i][1], d: r[RSTEP[i][0]] }; return null; };
@@ -1398,7 +1409,7 @@
   const dlink = pth => pth && isDrive(pth) ? 'https://drive.google.com/file/d/' + pth.slice(7) + '/view' : (pth || '');
   async function pushToMis(reg) {
     const pj = PD.pr.find(x => x.id === reg.project_id); if (!pj || !pj.mis_url || !reg.flat_no) return;
-    const set = { C: reg.customer_name || '', D: reg.reg_date || '', E: reg.draft_on || '', F: reg.sd_recd_on || '', G: dlink(reg.sd_shot), H: reg.esbtr_paid_on || '', I: reg.esbtr_recd_on || '', J: dlink(reg.esbtr_photo), K: reg.registered_on || '', L: reg.remarks || '', O: reg.regcopy_on || '', P: reg.handover_on || '' };
+    const set = { C: reg.customer_name || '', D: reg.reg_date || '', E: reg.draft_on || '', Q: reg.cust_ok_on || '', F: reg.sd_recd_on || '', G: dlink(reg.sd_shot), H: reg.esbtr_paid_on || '', I: reg.esbtr_recd_on || '', J: dlink(reg.esbtr_photo), K: reg.registered_on || '', L: reg.remarks || '', O: reg.regcopy_on || '', P: reg.handover_on || '' };
     try { await drive({ action: 'sheetset', sheet: sheetIdOf(pj.mis_url), tab: T_APP, wing: reg.wing || '-', unit: reg.flat_no, set }); if (LIVE[pj.id]) delete LIVE[pj.id]; }
     catch (e) { logErr('partners mis push', e); toast('MIS शीटमध्ये लिहिता आलं नाही: ' + e.message, 'err'); }
   }

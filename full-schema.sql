@@ -2542,3 +2542,6 @@ alter table public.builder_projects add column if not exists reg_owner uuid refe
   add column if not exists wing_owners jsonb not null default '{}'::jsonb;
 alter table public.builder_regs add column if not exists sd_recd_on date, add column if not exists sd_shot text;
 -- see the migration builder_reg_steps_sequence for the trigger body
+-- Jan 1 2027: customer approval step, how a project's new registrations arrive
+alter table public.builder_regs add column if not exists cust_ok_on date;
+alter table public.builder_projects add column if not exists intake text not null default 'excel' check (intake in ('excel','form'));
