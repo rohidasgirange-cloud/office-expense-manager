@@ -657,6 +657,7 @@
   // Files go to Google Drive (rohidasgirange13, through the photo script) in original quality, in 8 MB parts.
   // Supabase keeps only the record. The demo, which has no Drive, keeps them in the browser.
   const GAL_PART = 8 * 1024 * 1024;
+  window.soLogErr = (c, m) => logErr(c, m);
   function logErr(context, err) {
     try { S.sb.from('client_errors').insert({ context, message: String((err && err.message) || err).slice(0, 1000), agent: navigator.userAgent.slice(0, 300) }).then(() => {}, () => {}); } catch (_) {}
   }

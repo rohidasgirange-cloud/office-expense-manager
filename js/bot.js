@@ -222,9 +222,11 @@ Check In किंवा साईट बदल करताना लिहि�
     add('bot', fmt(why + (isIOS ? '\n\niPhone वर: खालच्या प्रश्नाच्या जागेत दाबा आणि कीबोर्डवरचं 🎤 (Dictation) बटन दाबून बोला. ते दिसत नसेल तर Settings → General → Keyboard → "Enable Dictation" चालू करा.' : '\n\nप्रश्नाच्या जागेत दाबा आणि कीबोर्डवरचं 🎤 बटन दाबून बोला.')));
     setTimeout(() => inp.focus(), 50);
   }
+  const blog = (c, m) => { try { if (window.soLogErr) window.soLogErr('bot ' + c, m + ' | SR=' + !!SR + ' TTS=' + !!TTS); } catch (_) {} };
   function listen() {
     unlockTTS();
-    if (!SR) return typeInstead('या ब्राउझरमध्ये ॲपला थेट बोलून ऐकता येत नाही.');
+    blog('mic tap', 'mode=' + mode);
+    if (!SR) { blog('mic', 'no SpeechRecognition'); return typeInstead('या ब्राउझरमध्ये ॲपला थेट बोलून ऐकता येत नाही.'); }
     if (listening) { try { rec.stop(); } catch (_) {} return; }
     if (TTS) TTS.cancel();
     const inp = box.querySelector('.sob-in input'), mic = box.querySelector('.sob-mic');
@@ -235,7 +237,7 @@ Check In किंवा साईट बदल करताना लिहि�
       rec.onstart = () => { inp.placeholder = '🎤 ऐकतोय… बोला'; };
       rec.onresult = e => { heard = true; let t = ''; for (let i = 0; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) final = t; } inp.value = t; };
       rec.onerror = e => {
-        failed = true;
+        failed = true; blog('mic error', rec.lang + ' ' + e.error);
         if (e.error === 'language-not-supported' && li < langs.length - 1) { failed = 'retry'; return; }
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') typeInstead('माईक किंवा बोलून ऐकण्याची परवानगी मिळाली नाही. फोनच्या Settings मध्ये Safari / ब्राउझरला Microphone आणि Speech Recognition ची परवानगी द्या.');
         else if (e.error === 'no-speech') add('bot', 'काही ऐकू आलं नाही. 🎤 दाबून परत बोला.');
@@ -248,7 +250,7 @@ Check In किंवा साईट बदल करताना लिहि�
         if (q) return ask(q);
         if (!failed && !heard) add('bot', 'काही ऐकू आलं नाही. 🎤 दाबून परत बोला.');
       };
-      try { rec.start(); listening = true; mic.classList.add('rec'); } catch (err) { listening = false; mic.classList.remove('rec'); typeInstead('बोलणं सुरू करता आलं नाही.'); }
+      try { rec.start(); listening = true; mic.classList.add('rec'); add('bot', '🎤 ऐकतोय… बोला.'); } catch (err) { blog('mic start', String(err && err.message || err)); listening = false; mic.classList.remove('rec'); typeInstead('बोलणं सुरू करता आलं नाही.'); }
     };
     start(0);
   }
