@@ -1219,6 +1219,7 @@
         </nav>
       </div>`;
     fixLogos();
+    if (window.soBotMount) window.soBotMount({ admin: isAdmin(), first: (realName(S.me) || '').split(' ')[0] });
     $('#menuBtn').onclick = () => $('#app').classList.add('drawer-open');
     $('#tabMenu').onclick = () => $('#app').classList.add('drawer-open');
     $('#tabbar .tab-in').addEventListener('click', () => setTimeout(() => {
@@ -1226,7 +1227,7 @@
       const b = want && $(`#view [data-punch="${want}"]`); if (b) b.click();
     }, 350));
     $('#overlay').onclick = closeDrawer;
-    $('#logoutBtn').onclick = () => S.sb.auth.signOut();
+    $('#logoutBtn').onclick = () => { if (window.soBotUnmount) window.soBotUnmount(); S.sb.auth.signOut(); };
     $('#pwBtn').onclick = () => changePassword(false);
     $('#refreshBtn').onclick = e => busy(e.currentTarget, async () => { if (await newVersion()) return; await refresh(); });
     $('#bellBtn').onclick = openNotes;
