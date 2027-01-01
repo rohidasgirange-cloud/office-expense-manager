@@ -3276,8 +3276,8 @@
     modal(T, `
       <form class="form" id="ciForm">
         ${needPlace ? `<div class="field full"><label>${kind === 'leave' ? 'नवीन साईट / Going to' : 'Where are you working from? / कुठून काम'}</label>
-          <div class="seg seg-col">${Object.entries(PLACES).map(([k, v], i) => `<label><input type="radio" name="place" value="${k}" ${i === (kind === 'leave' ? 1 : 0) ? 'checked' : ''}> ${esc(v)}</label>`).join('')}</div></div>
-        ${ofcs ? `<div class="field full" data-show="office"><label>Which office? / कोणतं ऑफिस</label><select class="input" name="ofc"><option value="">Select…</option>${(C.OFFICES || []).map(o => `<option ${(S.profiles[S.me.id] || S.me).work_location === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>` : ''}
+          <div class="seg seg-row">${Object.entries(PLACES).map(([k, v], i) => `<label><input type="radio" name="place" value="${k}" ${i === (kind === 'leave' ? 1 : 0) ? 'checked' : ''}> ${esc(v)}</label>`).join('')}</div></div>
+        ${ofcs ? `<div class="field full" data-show="office"><label>Which office? / कोणतं ऑफिस</label><div class="seg seg-row">${(C.OFFICES || []).map((o, i, all) => `<label><input type="radio" name="ofc" value="${esc(o)}" ${((S.profiles[S.me.id] || S.me).work_location === o || (all.length === 1)) ? 'checked' : ''}> 🏢 ${esc(o)}</label>`).join('')}</div></div>` : ''}
         <div class="field full" data-show="reg_office"><label>Which registration office? / कुठलं ऑफिस</label><select class="input" name="sro"><option value="">Select…</option>${sros}</select></div>
         <div class="field full" data-show="outside"><label>Place / site name / ठिकाण</label><input class="input" name="site" placeholder="e.g. project site, bank, client's home"></div>
         <div class="field" data-show="away"><label>${kind === 'leave' ? 'साईट बदलण्याचं कारण / कामं <span class="badge b-pending">Compulsory</span>' : 'Purpose / कामं'} <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="purpose" rows="2" placeholder="A-101 Kulkarni agreement&#10;B-202 Patil index copy"></textarea></div>
@@ -3331,7 +3331,7 @@
         sub.disabled = false;
       };
       el.shot.addEventListener('change', () => make().catch(fail));
-      ['ofc', 'sro'].forEach(n => { if (el[n]) el[n].addEventListener('change', () => { if (el.shot.files[0]) make().catch(fail); }); });
+      f.querySelectorAll('[name=ofc],[name=sro]').forEach(x => x.addEventListener('change', () => { if (el.shot.files[0]) make().catch(fail); }));
       if (el.site) el.site.addEventListener('change', () => { if (el.shot.files[0]) make().catch(fail); });
       f.addEventListener('submit', e => {
         e.preventDefault();
