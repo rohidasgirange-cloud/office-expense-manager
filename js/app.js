@@ -152,6 +152,7 @@
       S.notices = nb; S.noticeReads = nr; S.nbMissing = false;
     } catch (err) { S.notices = []; S.noticeReads = []; S.nbMissing = true; console.warn('notice board not ready', err); }
     try { S.epChanges = await fetchAll('employee_profile_changes', [['id', false]]); } catch (eC) { S.epChanges = []; }
+    try { S.attFixes = await fetchAll('attendance_fixes', [['id', false]]); } catch (eF) { S.attFixes = []; }
     try { S.empProfiles = await fetchAll('employee_profiles', [['user_id', true]]); S.epMissing = false; }
     catch (err) { S.empProfiles = []; S.epMissing = true; console.warn('employee profile not ready', err); }
     try { S.visitItems = S.attMissing ? [] : await fetchAll('visit_items', [['id', true]]); } catch (e4) { S.visitItems = []; }
@@ -1400,6 +1401,7 @@
               ${pill(openSt.length, 'Stationery requests', '#stationery', 'green')}
               ${pill((S.epChanges || []).filter(x => x.status === 'pending').length, 'Details change requests / माहिती बदल', '#profile', 'violet')}
               ${pill(S.attendance.filter(r => r.out_review === 'pending').length, 'Out from another place / Out मंजुरी', '#attendance', 'amber')}
+              ${pill((S.attFixes || []).filter(f => f.status === 'pending' && f.user_id !== S.me.id).length, 'Missed punch / वेळ दुरुस्ती', '#attendance', 'amber')}
               ${pill(S.leaves.filter(finalDue).length, 'Leave final approval / फायनल मंजुरी', '#attendance', 'violet')}
               ${pill(S.leaves.filter(reportDue).length, 'Handover reports pending / रिपोर्ट बाकी', '#attendance', 'amber')}
             </div></div>
@@ -2845,6 +2847,7 @@
   const placeShort = { office: 'Office', reg_office: 'Reg. office', outside: 'Outside' };
   // where the person checked out, shown the same way as the check-in place
   const outTag = r => (r && r.check_out && r.out_address) ? ` <span class="badge b-type">📍 ${esc(r.out_address)}</span>${r.out_photo_path ? ` <button class="btn btn-ghost btn-sm" data-attphoto="${esc(r.out_photo_path)}">📷</button>` : ''}` : '';
+  const fixTag = r => (r && r.fixed_at) ? ' <span class="badge b-type" title="Admin ने मंजूर केलेली दुरुस्ती">✎ दुरुस्ती</span>' : '';
   const wfhTag = r => (r && r.check_in && r.work_mode) ? ` <span class="badge b-type">${esc(placeShort[r.work_mode] || r.work_mode)}${r.place_name ? ' · ' + esc(r.place_name) : ''}</span>${r.att_photo_path ? ` <button class="btn btn-ghost btn-sm" data-attphoto="${esc(r.att_photo_path)}">📷</button>` : ''}${photoMismatch(r) ? ' <span class="badge b-rejected" title="Photo time and check-in time differ by more than 10 minutes">⚠ time</span>' : ''}` : '';
   const photoMismatch = r => !!(r && r.photo_taken_at && r.check_in && Math.abs(new Date(r.photo_taken_at) - new Date(r.check_in)) > 10 * 60000);
   const earlyTag = r => (isEarly(r) ? ' <span class="badge b-due">Early</span>' : '') + outReviewTag(r);
@@ -3125,6 +3128,62 @@
       toast('विनंती पाठवली ✔ Admin मंजूर करेल', 'ok'); await loadData(); route();
     }); });
   }
+  // ---------- missed punch / time adjust: the employee asks, Admin approves ----------
+  const hm = t => t ? String(t).slice(0, 5) : '';
+  const hm12 = t => { if (!t) return ''; const [h, m] = String(t).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+  const FIX_ST = { pending: '<span class="badge b-pending">मंजुरी बाकी</span>', approved: '<span class="badge b-paid">मंजूर ✔</span>', rejected: '<span class="badge b-rejected">नाकारली</span>', cancelled: '<span class="badge b-nobill">रद्द</span>' };
+  function myFixCardHTML() {
+    if (noAtt(S.me.id)) return '';
+    const mine = (S.attFixes || []).filter(f => f.user_id === S.me.id).slice(0, 6);
+    return `<div class="card"><div class="card-head"><h3>⏱ Missed punch / वेळ दुरुस्ती</h3><button class="btn btn-gold btn-sm" data-fixnew>＋ विनंती टाका</button></div>
+      <p class="sub muted" style="margin:0 0 8px">In किंवा Out करायचं राहिलं, किंवा वेळ चुकली असेल तर विनंती टाका. Admin मंजूर केल्यावरच हजेरी बदलते.</p>
+      ${mine.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>In</th><th>Out</th><th>कारण</th><th>Status</th><th></th></tr></thead><tbody>
+        ${mine.map(f => `<tr><td>${esc(fmtDate(f.att_date))}</td><td>${esc(hm12(f.req_in)) || '—'}</td><td>${esc(hm12(f.req_out)) || '—'}</td><td>${esc(f.reason)}${f.decide_note ? `<div class="sub muted">Admin: ${esc(f.decide_note)}</div>` : ''}</td><td>${FIX_ST[f.status] || esc(f.status)}</td>
+          <td>${f.status === 'pending' ? `<button class="btn btn-ghost btn-sm" data-fixcancel="${f.id}">रद्द करा</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+  }
+  function fixDialog() {
+    const min = (() => { const z = new Date(today() + 'T00:00:00'); z.setDate(z.getDate() - 31); return z.toISOString().slice(0, 10); })();
+    modal('⏱ Missed punch / वेळ दुरुस्ती', `<form class="form" id="fixForm">
+      <div class="field full"><label>Date / तारीख</label><input class="input" type="date" name="d" value="${today()}" min="${min}" max="${today()}" required></div>
+      <div class="field"><label>In ची वेळ (राहिलं / चुकलं असेल तर)</label><input class="input" type="time" name="tin"></div>
+      <div class="field"><label>Out ची वेळ (राहिलं / चुकलं असेल तर)</label><input class="input" type="time" name="tout"></div>
+      <div class="field full" id="fixNow"></div>
+      <div class="field full"><label>कारण (Compulsory)</label><textarea class="input" name="why" rows="2" required placeholder="e.g. साईटवर नेटवर्क नव्हतं, Out करायला विसरलो"></textarea></div>
+      <div class="form-actions"><button class="btn btn-gold" type="submit">Send to Admin / मंजुरीसाठी पाठवा</button></div></form>`, (w, close) => {
+      const f = w.querySelector('#fixForm');
+      const showNow = () => { const r = attRow(S.me.id, f.elements.d.value);
+        w.querySelector('#fixNow').innerHTML = `<div class="sub muted">त्या दिवशी आत्ता: ${r && r.check_in ? `In ${timeLabel(r.check_in)} · Out ${r.check_out ? timeLabel(r.check_out) : '—'}` : 'हजेरी नाही'} · फक्त जी बदलायची ती वेळ लिहा.</div>`; };
+      f.elements.d.addEventListener('input', showNow); showNow();
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+        const tin = f.elements.tin.value, tout = f.elements.tout.value;
+        if (!tin && !tout) return toast('In किंवा Out ची वेळ लिहा', 'err');
+        const { error } = await S.sb.rpc('att_fix_request', { p_date: f.elements.d.value, p_in: tin || null, p_out: tout || null, p_reason: f.elements.why.value.trim() });
+        if (error) return fail(error);
+        close(); toast('विनंती पाठवली ✔ Admin मंजूर करेल', 'ok'); await loadData(); route();
+      }); });
+    });
+  }
+  function fixApprovalsHTML() {
+    const pend = (S.attFixes || []).filter(f => f.status === 'pending' && f.user_id !== S.me.id);
+    if (!pend.length) return '';
+    return `<div class="card ho-wait"><div class="card-head"><h3>⏱ Missed punch / वेळ दुरुस्ती · मंजुरी (${pend.length})</h3></div>
+      ${pend.map(f => { const r = attRow(f.user_id, f.att_date);
+        return `<div class="ho-row"><div><b>${esc(personName(f.user_id))}</b> · ${esc(fmtDate(f.att_date))}
+          <div class="sub">आत्ता: ${r && r.check_in ? `In ${timeLabel(r.check_in)} · Out ${r.check_out ? timeLabel(r.check_out) : '—'}` : 'हजेरी नाही'} → हवी: ${f.req_in ? 'In <b>' + esc(hm12(f.req_in)) + '</b>' : ''}${f.req_in && f.req_out ? ' · ' : ''}${f.req_out ? 'Out <b>' + esc(hm12(f.req_out)) + '</b>' : ''}</div>
+          <div class="sub">कारण: ${esc(f.reason)}</div></div>
+          <div class="ho-btns"><button class="btn btn-green btn-sm" data-fixok="${f.id}">✔ Approve</button><button class="btn btn-ghost btn-sm" data-fixno="${f.id}">✖ Reject</button></div></div>`; }).join('')}</div>`;
+  }
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-fixnew]')) return fixDialog();
+    const b = e.target.closest('[data-fixok],[data-fixno],[data-fixcancel]'); if (!b) return;
+    const ok = !!b.dataset.fixok, id = Number(b.dataset.fixok || b.dataset.fixno || b.dataset.fixcancel);
+    let note = null;
+    if (b.dataset.fixno) { note = prompt('नाकारण्याचं कारण लिहा / Reason'); if (note === null) return; if (!note.trim()) return toast('कारण लिहा', 'err'); }
+    if (b.dataset.fixcancel && !confirm('ही विनंती रद्द करायची?')) return;
+    busy(b, async () => { const { error } = await S.sb.rpc('att_fix_decide', { p_id: id, p_ok: ok, p_note: note }); if (error) return fail(error);
+      toast(ok ? 'मंजूर ✔ हजेरी बदलली' : b.dataset.fixcancel ? 'रद्द केली' : 'नाकारली', 'ok'); await loadData(); route(); });
+  });
+
   // Check Outs from another place, waiting for the owner's / Admin's OK
   function outApprovalsHTML() {
     const pend = S.attendance.filter(r => r.out_review === 'pending').sort((a, b) => b.att_date.localeCompare(a.att_date));
@@ -3159,7 +3218,7 @@
   }
 
   function memberAttendance() {
-    $('#view').innerHTML = `${myTodayCard()}
+    $('#view').innerHTML = `${myTodayCard()}${myFixCardHTML()}
       <div class="card">
         <div class="card-head"><h3>My attendance</h3><select class="input" id="aCycle" style="max-width:260px">${cycleOptions()}</select></div>
         <div id="aKpis"></div>
@@ -3175,7 +3234,7 @@
         ${kpi('No entry', s.noEntry, 'days with no attendance', 'red')}</div>`;
       const rows = s.rows.slice().sort((a, b) => b.att_date.localeCompare(a.att_date));
       $('#aTable').innerHTML = `<table><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>Note</th></tr></thead>
-        <tbody>${rows.map(r => `<tr><td>${esc(fmtDate(r.att_date))}</td><td>${timeLabel(r.check_in)}${wfhTag(r)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}</td>
+        <tbody>${rows.map(r => `<tr><td>${esc(fmtDate(r.att_date))}</td><td>${timeLabel(r.check_in)}${wfhTag(r)}${fixTag(r)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}</td>
           <td>${timeLabel(r.check_out)}${outTag(r)}${earlyTag(r)}</td><td>${hrsLabel(hoursOf(r))}</td><td>${attBadge(r.status)}</td><td>${esc(r.note || '')}</td></tr>`).join('') || emptyRow(6, 'No attendance in this period')}</tbody></table>`;
     };
     $('#aCycle').addEventListener('input', draw);
@@ -3185,7 +3244,7 @@
   }
 
   function adminAttendance() {
-    $('#view').innerHTML = `${myTodayCard()}
+    $('#view').innerHTML = `${myTodayCard()}${noAtt(S.me.id) ? '' : myFixCardHTML()}
       <div class="card">
         <div class="card-head">
           <div class="filters"><button class="btn btn-gold btn-sm" data-tab="day">Day view / दिवस</button><button class="btn btn-ghost btn-sm" data-tab="month">Monthly report / महिना</button><button class="btn btn-ghost btn-sm" data-tab="leave">Leave / रजा${S.leaves.filter(l => l.status === 'pending').length ? ' (' + S.leaves.filter(l => l.status === 'pending').length + ')' : ''}</button><button class="btn btn-ghost btn-sm" data-tab="woff">Weekly off${S.profileList.filter(p => p.active && p.weekly_off_requested !== null && p.weekly_off_requested !== undefined).length ? ' (' + S.profileList.filter(p => p.active && p.weekly_off_requested !== null && p.weekly_off_requested !== undefined).length + ')' : ''}</button></div>
@@ -3217,7 +3276,7 @@
           <div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Out</th><th>Hours</th><th>Status</th><th>Note</th><th></th></tr></thead>
           <tbody>${rows.map(({ p, r }) => `<tr>
             <td><b>${esc(realName(p) || p.email)}</b></td>
-            <td>${r ? `${timeLabel(r.check_in)}${wfhTag(r)} ${mapLink(r.in_lat, r.in_lng)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}` : '—'}</td>
+            <td>${r ? `${timeLabel(r.check_in)}${wfhTag(r)}${fixTag(r)} ${mapLink(r.in_lat, r.in_lng)} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}` : '—'}</td>
             <td>${r ? `${timeLabel(r.check_out)}${outTag(r)} ${mapLink(r.out_lat, r.out_lng)}${earlyTag(r)}` : '—'}</td>
             <td>${hrsLabel(hoursOf(r))}</td>
             <td>${r ? attBadge(r.status) : isWeeklyOff(p.id, day) ? '<span class="badge b-type">Weekly off</span>' : '<span class="badge b-nobill">No entry</span>'}</td>
@@ -3247,7 +3306,7 @@
       }
     };
     if (!S.statMissing) { $('#view').insertAdjacentHTML('afterbegin', handoverCardHTML()); bindReports(); }
-    $('#view').insertAdjacentHTML('afterbegin', outApprovalsHTML());
+    $('#view').insertAdjacentHTML('afterbegin', outApprovalsHTML() + fixApprovalsHTML());
     $('#view').onclick = e => {
       if (punchClick(e) || handoverClick(e)) return;
       const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; draw(); return; }
