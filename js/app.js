@@ -993,6 +993,7 @@
         if (lv.dataset.live === 'tab') { LIVE[x.id].tab = lv.dataset.t; $('#ptLive').innerHTML = liveHTML(x); return; }
         if (lv.dataset.live === 'rmore') { LIVE[x.id].rn = (LIVE[x.id].rn || 60) + 100; $('#ptLive').innerHTML = liveHTML(x); return; }
         if (lv.dataset.live === 'rtab') return loadRaw(x, lv.dataset.tab);
+        if (lv.dataset.live === 'rt') return rtDialog(x, lv.dataset.w, lv.dataset.u);
         if (lv.dataset.live === 'acf') { const z = (LIVE[x.id].acfList || [])[+lv.dataset.i]; if (!z) return; const av = z.agreement_value;
           return regDialog(null, { ...z, stamp_duty: av ? stampOf(av, x.stamp_rate != null ? +x.stamp_rate : 6) : null, reg_fee: 30000 }); }
         if (lv.dataset.live === 'rq') return;
@@ -1000,7 +1001,9 @@
         if (lv.dataset.live === 'add') return liveUnitDialog(x, '', '', true); }
     };
     V.onchange = e => { const t = e.target.closest('[data-live="rtab"]'); if (!t) return; const x = PD.pr.find(y => y.id === P.pr); if (x) { LIVE[x.id].rn = 60; loadRaw(x, t.value); } };
-    V.oninput = e => { const t = e.target.closest('[data-live="rq"]'); if (!t) return; const x = PD.pr.find(y => y.id === P.pr); if (!x || !LIVE[x.id]) return; LIVE[x.id].rq = t.value;
+    V.oninput = e => { const t2 = e.target.closest('[data-live="rtq"]'); if (t2) { const x = PD.pr.find(y => y.id === P.pr); if (!x || !LIVE[x.id]) return; LIVE[x.id].rtq = t2.value;
+        clearTimeout(V._rt); V._rt = setTimeout(() => { $('#ptLive').innerHTML = liveHTML(x); const i = $('#ptLive [data-live="rtq"]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 350); return; }
+      const t = e.target.closest('[data-live="rq"]'); if (!t) return; const x = PD.pr.find(y => y.id === P.pr); if (!x || !LIVE[x.id]) return; LIVE[x.id].rq = t.value;
       clearTimeout(V._rq); V._rq = setTimeout(() => { $('#ptLive').innerHTML = liveHTML(x); const i = $('#ptLive [data-live="rq"]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 350); };
   }
   // ---------- live MIS sheet (read and update through the Drive script; nothing is stored in Supabase) ----------
@@ -1022,7 +1025,7 @@
       const d = j.data || {}, get = k => d[Object.keys(d).find(z => z.startsWith(q1(k)))] || null;
       const det = get(T_DET), trk = get(T_TRK), col = get(T_COL);
       const keepTab = (LIVE[x.id] || {}).tab; const hasDet = !!d[Object.keys(d).find(z => z.startsWith(q1(T_DET)))];
-      LIVE[x.id] = { ok: true, tab: keepTab || 'sheet', raw: (LIVE[x.id] || {}).raw, rq: (LIVE[x.id] || {}).rq, tabs: j.tabs || [], at: new Date(),
+      LIVE[x.id] = { ok: true, tab: keepTab || ((j.tabs || []).includes(T_RT) ? 'rt' : 'sheet'), raw: (LIVE[x.id] || {}).raw, rq: (LIVE[x.id] || {}).rq, tabs: j.tabs || [], at: new Date(),
         key: d[`${q1(T_SUM)}!B5:G6`], wing: d[`${q1(T_SUM)}!B9:I14`],
         detH: det ? det[0] : [], det: det ? det.slice(1).filter(r => r[1] && r[2]) : [],
         trkH: trk ? trk[0] : [], trk: trk ? trk.slice(2).filter(r => r[1] && r[2]) : [],
@@ -1030,6 +1033,7 @@
         app: (get(T_APP) || []).slice(1).filter(r => r[0] && r[1]) };
     } catch (e) { LIVE[x.id] = { ok: false, err: e.message }; logErr('partners sheetget', e); }
     if (LIVE[x.id].ok && LIVE[x.id].tab === 'sheet' && !LIVE[x.id].raw) LIVE[x.id].raw = {};
+    if (LIVE[x.id].ok && (LIVE[x.id].tabs || []).includes(T_RT)) loadRt(x);
     if (LIVE[x.id].ok) { const at = (LIVE[x.id].tabs || []).find(t => /agreement\s*confirmation/i.test(t) && !/excel/i.test(t));
       if (at) try { const j = await drive({ action: 'sheetget', sheet: id, ranges: [`${q1(at)}!A1:AZ2000`] }); const d = j.data || {}, k = Object.keys(d)[0], a = k && d[k];
         if (a && a.length) { const hi = a.findIndex(r => r.some(c => XL_COLS[1][2].test(String(c)))); const head = (a[Math.max(0, hi)] || []).map(c => String(c || '').trim());
@@ -1084,6 +1088,48 @@
         L.raw = k && d[k] ? { tab, full: { v: d[k] } } : { tab, err: 'हा टॅब वाचता आला नाही' }; } } catch (e) { L.raw = { tab, err: e.message }; }
     if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
   }
+  // a project's own REGISTRATION TRACKER tab, edited from the app (status dropdowns and dates)
+  const T_RT = 'REGISTRATION TRACKER';
+  const RT_COLS = [['F', 'Welcome mail', ['PENDING', 'SENT']], ['I', 'Data entry', ['PENDING', 'DONE']], ['J', 'Draft sent on mail', ['PENDING', 'SENT']], ['K', 'SDR paid', ['PENDING', 'PAID']], ['L', 'e-SBTR received', ['NO', 'YES']],
+    ['M', 'Agreement lineup date', 'date'], ['N', 'Customer KYC', ['PENDING', 'DONE']], ['O', 'Document handling charges', ['PENDING', 'PAID']], ['P', 'Builder KYC', ['PENDING', 'DONE']], ['Q', 'Document upload', ['PENDING', 'DONE']],
+    ['R', 'DSC / Final submission', ['PENDING', 'DONE']], ['S', 'Registration status', ['PENDING', 'DONE']], ['T', 'Registration date', 'date'], ['U', 'Registration number', 'text'],
+    ['V', 'Documents download & save', ['PENDING', 'DOWNLOADED & SAVED']], ['W', 'Documents print', ['PENDING', 'DONE']], ['X', 'Documents handover', ['PENDING', 'DONE']], ['AB', 'Handover date', 'date']];
+  const cIdx = c => c.split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+  const rtDone = v => /^(done|sent|paid|yes|downloaded)/i.test(String(v || '').trim());
+  function rtStep(r) { let last = null; RT_COLS.forEach(([c, t, k]) => { if (Array.isArray(k) && rtDone(r[cIdx(c)])) last = t; }); return last; }
+  function rtHTML(x, L) {
+    const R = L.rt; if (!R) return '<p class="muted">ट्रॅकर आणतोय…</p>';
+    const q0 = (L.rtq || '').toLowerCase(), rows = R.rows.filter(r => !q0 || r.slice(0, 4).join(' ').toLowerCase().includes(q0));
+    const cnt = {}; R.rows.forEach(r => { const st = rtStep(r) || 'नवीन'; cnt[st] = (cnt[st] || 0) + 1; });
+    return `<div class="sub" style="margin:4px 0"><b>${esc(T_RT)}</b> · ${R.rows.length} · ओळीवर दाबा आणि अपडेट करा, बदल शीटमध्येच जातो</div>
+      <div class="pt-nums" style="margin:0 0 8px">${Object.entries(cnt).map(([k, n]) => `<span>${esc(k)} · ${n}</span>`).join('')}</div>
+      <input class="input" data-live="rtq" placeholder="शोधा: फ्लॅट, नाव…" value="${esc(L.rtq || '')}" style="max-width:240px;margin-bottom:8px">
+      <div class="table-wrap"><table><thead><tr><th>Unit</th><th>Applicant</th><th>Last step done</th><th>Lineup</th><th>Reg. status</th><th>Payment</th></tr></thead><tbody>
+      ${rows.slice(0, 400).map(r => `<tr class="pt-row" data-live="rt" data-w="${esc(r[1])}" data-u="${esc(r[2])}"><td><b>${esc(String(r[1]).replace(/\s*WING/i, ''))}-${esc(r[2])}</b></td><td>${esc(r[3])}</td>
+        <td><span class="badge ${rtStep(r) ? 'b-pending' : 'b-nobill'}">${esc(rtStep(r) || 'नवीन')}</span></td><td>${esc(r[12] || '')}</td><td>${rtDone(r[18]) ? '<span class="badge b-paid">DONE</span>' : esc(r[18] || '')}</td><td>${esc(r[25] || '')}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  function rtDialog(x, w, u) {
+    const L = LIVE[x.id], r = L.rt.rows.find(z => String(z[1]).trim().toUpperCase() === String(w).trim().toUpperCase() && String(z[2]).trim() === String(u).trim()); if (!r) return;
+    modal(`${String(w).replace(/\s*WING/i, '')}-${u} · ${r[3] || ''}`, `<form class="form" id="rtF">
+      <div class="field full sub muted">AGR. CONF. FORM: <b>${esc(r[6] || '—')}</b> · SDR received: <b>${esc(r[7] || '—')}</b> · Due: <b>${esc(r[24] || '—')}</b> · Payment: <b>${esc(r[25] || '—')}</b></div>
+      ${RT_COLS.map(([c, t, k]) => { const v0 = r[cIdx(c)] || '';
+        return `<div class="field"><label>${esc(t)}</label>${Array.isArray(k) ? `<select class="input" name="c${c}">${[...new Set([...k, v0].filter(Boolean))].map(o => `<option ${o === v0 ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+          : k === 'date' ? `<input class="input" type="date" name="c${c}" value="${isoOf(v0)}">` : `<input class="input" name="c${c}" value="${esc(v0)}">`}</div>`; }).join('')}
+      <div class="form-actions"><button class="btn btn-gold" type="submit">Save to MIS</button></div></form>`, (wr, close) => {
+      const f = wr.querySelector('#rtF');
+      f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
+        const set = {}; RT_COLS.forEach(([c, , k]) => { const nv = f.elements['c' + c].value, ov = r[cIdx(c)] || ''; if (k === 'date' ? nv !== isoOf(ov) : nv !== ov) set[c] = nv; });
+        if (!Object.keys(set).length) return close();
+        try { await drive({ action: 'sheetset', sheet: sheetIdOf(x.mis_url), tab: T_RT, wing: w, unit: u, set }); } catch (err) { logErr('partners rt set', err); return fail(err); }
+        close(); toast('MIS ट्रॅकरमध्ये सेव्ह झालं ✔', 'ok'); await loadRt(x); }); });
+    });
+  }
+  async function loadRt(x) {
+    const L = LIVE[x.id]; if (!L) return;
+    try { const j = await drive({ action: 'sheetget', sheet: sheetIdOf(x.mis_url), ranges: [`${q1(T_RT)}!A1:AB1500`] }); const d = j.data || {}, k = Object.keys(d)[0], a = (k && d[k]) || [];
+      L.rt = { rows: a.slice(1).filter(r => String(r[2] || '').trim() && String(r[3] || '').trim()) }; } catch (e) { L.rt = { rows: [] }; logErr('partners rt get', e); }
+    if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
+  }
   function acfHTML(x, L) {
     const A = L.acf; if (!A || !A.rows.length) return '';
     const g = (r, k) => A.map[k] >= 0 ? String(r[A.map[k]] == null ? '' : r[A.map[k]]).trim() : '';
@@ -1103,7 +1149,7 @@
     const stages = {}; L.trk.forEach(r => { const st = r[14] || '—'; stages[st] = (stages[st] || 0) + 1; });
     const appOf = (w, u) => L.app.find(r => String(r[0]).trim().toUpperCase() === String(w).trim().toUpperCase() && String(r[1]).trim() === String(u).trim());
     const tab = L.tab, tb = (k, t) => `<button type="button" class="btn btn-sm ${tab === k ? 'btn-gold' : 'btn-ghost'}" data-live="tab" data-t="${k}">${t}</button>`;
-    const key = L.key && L.key.length > 1 ? `<div class="kpis">${L.key[0].slice(0, 6).map((h, i) => kpi(h, L.key[1][i] || '—', '', ['blue', 'green', 'amber', 'red', 'brown', 'green'][i])).join('')}</div>` : '';
+    const key = L.det.length && L.key && L.key.length > 1 ? `<div class="kpis">${L.key[0].slice(0, 6).map((h, i) => kpi(h, L.key[1][i] || '—', '', ['blue', 'green', 'amber', 'red', 'brown', 'green'][i])).join('')}</div>` : '';
     let body = '';
     const SG = liveStages(L), fl = L.flt && SG.rows.filter(z => z.st === L.flt);
     const stat = SG.rows.length ? `<div class="sub" style="margin:6px 0 4px"><b>सध्याचं स्टेटस</b> <span class="muted">· आकड्यावर दाबा, कस्टमर दिसतील</span></div>${liveStatusHTML(x, L, false)}
@@ -1130,12 +1176,14 @@
       <div class="table-wrap"><table><thead><tr><th>Unit</th><th>Name</th>${L.colH.slice(4, 8).map(h => `<th class="num">${esc(h)}</th>`).join('')}</tr></thead><tbody>
       ${L.col.map(r => `<tr><td><b>${esc(r[2])}-${esc(r[3])}</b></td><td>${esc(r[1])}</td>${[4, 5, 6, 7].map(i => `<td class="num"${i % 2 && numOf(r[i]) > 0 ? ' style="color:var(--red)"' : ''}>${inr(numOf(r[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <p class="sub muted">हे आकडे शीटमधूनच येतात; ॲपमधून बदलता येत नाहीत.</p>`; }
+    const hasRt = (L.tabs || []).includes(T_RT);
+    if (tab === 'rt') body = rtHTML(x, L);
     if (tab === 'sheet') { const T0 = L.raw || {};
-      body = `<div class="sh-boxes">${(L.tabs || []).map(t => `<button type="button" class="sh-box${t === T0.tab ? ' on' : ''}" data-live="rtab" data-tab="${esc(t)}">📄<span>${esc(t)}</span></button>`).join('')}</div>
+      body = `<div class="sh-boxes">${hasRt ? `<button type="button" class="sh-box reg" data-live="tab" data-t="rt">🧾<span>Registration / ट्रॅकर</span></button>` : ''}${(L.tabs || []).map(t => `<button type="button" class="sh-box${t === T0.tab ? ' on' : ''}" data-live="rtab" data-tab="${esc(t)}">📄<span>${esc(t)}</span></button>`).join('')}</div>
         ${!T0.tab ? '<p class="muted">वरचा टॅब निवडा.</p>' : T0.loading ? '<p class="muted">शीटमधून आणतोय…</p>' : T0.err ? `<p class="reason">${esc(T0.err)}</p>` : sheetGridHTML(T0.full, T0.tab)}`; }
     if (tab === 'wing' && L.wing) body = `<div class="table-wrap"><table><thead><tr>${L.wing[0].map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${L.wing.slice(1).filter(r => r[0]).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     return `<div class="card pt-live"><div class="card-head"><h3>📊 Live MIS${L.det.length ? ` · ${L.det.length} units` : ''}</h3><span>${L.det.length ? '<button class="btn btn-gold btn-sm" data-live="add">＋ Tracker case</button> ' : ''}<button class="btn btn-ghost btn-sm" data-live="reload" title="Refresh">↻</button></span></div>
-      ${key}${stat}${acfHTML(x, L)}<div class="filters" style="margin:6px 0 10px">${L.det.length ? tb('steps', 'Steps / टप्पे') + tb('trk', 'Tracker') + tb('det', 'E-Registration steps') + tb('col', 'Payments / पैसे') : ''}${L.wing ? tb('wing', 'Wing-wise') : ''}${tb('sheet', '📄 MIS शीट्स')}</div>${body}
+      ${key}${stat}${acfHTML(x, L)}<div class="filters" style="margin:6px 0 10px">${L.det.length ? tb('steps', 'Steps / टप्पे') + tb('trk', 'Tracker') + tb('det', 'E-Registration steps') + tb('col', 'Payments / पैसे') : ''}${L.wing ? tb('wing', 'Wing-wise') : ''}${(L.tabs || []).includes(T_RT) ? tb('rt', '🧾 Registration') : ''}${tb('sheet', '📄 MIS शीट्स')}</div>${body}
       <p class="sub muted">माहिती थेट MIS शीटमधून, ${esc(L.at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))} ला आणली. ओळीवर दाबून अपडेट करा, बदल शीटमध्येच सेव्ह होतो.</p></div>`;
   }
   function liveUnitDialog(x, w, u, isNew) {

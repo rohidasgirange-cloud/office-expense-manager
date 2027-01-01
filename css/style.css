@@ -817,3 +817,5 @@ html, body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transpare
 .sh-grid td { border: 1px solid #e2e2e2; padding: 2px 4px; height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .sh-grid thead th { position: sticky; top: 0; z-index: 2; background: #f8f9fa; color: #5f6368; font-weight: 400; border: 1px solid #c8c8c8; height: 20px; }
 .sh-grid tbody th { position: sticky; left: 0; z-index: 1; background: #f8f9fa; color: #5f6368; font-weight: 400; border: 1px solid #c8c8c8; width: 34px; }
+
+.sh-box.reg { background: #e8f6ee; border-color: #9fd6b4; font-weight: 700; }
