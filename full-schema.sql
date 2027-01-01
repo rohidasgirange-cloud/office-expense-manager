@@ -2293,3 +2293,7 @@ begin
 end $$;
 revoke all on function public.gallery_delete(bigint[]) from public, anon;
 grant execute on function public.gallery_delete(bigint[]) to authenticated;
+
+-- per person: never marked late from a date (Admin → Team → "⏰ No late mark")
+alter table public.profiles add column if not exists no_late_from date;
+-- att_notify_admin: "(उशिरा)" is left out for such a person (see migration no_late_mark_per_person)

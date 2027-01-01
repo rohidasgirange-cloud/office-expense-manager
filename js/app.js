@@ -2204,6 +2204,7 @@
             <td><label class="check"><input type="checkbox" name="active" ${p.active ? 'checked' : ''} ${self ? 'disabled' : ''}> Active</label></td>
             <td><label class="check"><input type="checkbox" name="can_buy_stationery" ${p.can_buy_stationery ? 'checked' : ''}> ✏️ Buyer</label>
               <label class="check" title="Owner, HR head: never marked absent or late, no pay cut, no check-in"><input type="checkbox" name="no_attendance" ${p.no_attendance ? 'checked' : ''}> 🚫 No attendance</label>
+              <label class="check" title="Never marked late${p.no_late_from ? ' (from ' + esc(fmtDate(p.no_late_from)) + ')' : ''}"><input type="checkbox" name="no_late" ${p.no_late_from ? 'checked' : ''}> ⏰ No late mark${p.no_late_from ? ` <span class="muted">(${esc(fmtDate(p.no_late_from))} पासून)</span>` : ''}</label>
               <select class="input" name="work_location" title="Working office / कामाचं ऑफिस" style="margin-top:6px">${(C.OFFICES || []).map(o => `<option ${p.work_location === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></td>
             <td class="num">${cnt}</td>
             <td><button class="btn btn-gold btn-sm" data-save>Save</button></td></tr>`;
@@ -2212,7 +2213,7 @@
     $('#view').onclick = e => {
       const b = e.target.closest('[data-save]'); if (!b) return;
       const tr = b.closest('tr'), id = tr.dataset.id;
-      const patch = { full_name: tr.querySelector('[name=full_name]').value.trim(), can_buy_stationery: tr.querySelector('[name=can_buy_stationery]').checked, no_attendance: tr.querySelector('[name=no_attendance]').checked, work_location: tr.querySelector('[name=work_location]').value || null };
+      const patch = { full_name: tr.querySelector('[name=full_name]').value.trim(), can_buy_stationery: tr.querySelector('[name=can_buy_stationery]').checked, no_attendance: tr.querySelector('[name=no_attendance]').checked, no_late_from: tr.querySelector('[name=no_late]').checked ? ((S.profiles[id] && S.profiles[id].no_late_from) || today()) : null, work_location: tr.querySelector('[name=work_location]').value || null };
       if (id !== S.me.id) { patch.role = tr.querySelector('[name=role]').value; patch.active = tr.querySelector('[name=active]').checked; }
       busy(b, async () => {
         const { error } = await S.sb.from('profiles').update(patch).eq('id', id);
@@ -2836,7 +2837,9 @@
   const hoursOf = r => (r && r.check_in && r.check_out) ? (new Date(r.check_out) - new Date(r.check_in)) / 3600000 : null;
   const hrsLabel = h => (h === null || h < 0) ? '—' : `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`;
   const hms = ts => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
-  const isLate = r => !!(r && r.check_in && hms(r.check_in) >= ATT.LATE_FROM);            // 10:14:59 ok, 10:15:00 late
+  // a person with no_late_from is never marked late from that date
+  const noLate = r => { const p = r && S.profiles && S.profiles[r.user_id]; return !!(p && p.no_late_from && r.att_date >= p.no_late_from); };
+  const isLate = r => !!(r && r.check_in && hms(r.check_in) >= ATT.LATE_FROM && !noLate(r));            // 10:14:59 ok, 10:15:00 late
   const isEarly = r => !!(r && r.check_out && hms(r.check_out) < ATT.OFFICE_END + ':00');
   const PLACES = { office: '🏢 Office / ऑफिस', reg_office: '🏛️ Registration office / रजिस्ट्रेशन ऑफिस', outside: '📍 Outside / बाहेर' };
   const placeShort = { office: 'Office', reg_office: 'Reg. office', outside: 'Outside' };
