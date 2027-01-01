@@ -206,23 +206,53 @@ Check In किंवा साईट बदल करताना लिहि�
     box.querySelectorAll('[data-sobmode]').forEach(b => b.classList.toggle('on', b.dataset.sobmode === m));
     if (m === 'chat' && TTS) TTS.cancel();
     if (m === 'voice') {
-      if (!SR) add('bot', 'या फोनच्या ब्राउझरमध्ये बोलून प्रश्न विचारण्याची सोय नाही. Android वर Chrome मध्ये ॲप उघडा. उत्तरं मात्र मी बोलून सांगेन.');
+      if (!SR) add('bot', fmt('या ॲपमध्ये थेट बोलून ऐकता येत नाही, पण उत्तरं मी बोलून सांगेन.' + (isIOS ? '\nप्रश्न बोलून विचारायला: प्रश्नाच्या जागेत दाबा आणि कीबोर्डवरचं 🎤 बटन दाबा.' : '')));
       else add('bot', fmt('🎤 बटन दाबा आणि मराठीत प्रश्न विचारा. मी उत्तर बोलून सांगेन.'));
     }
   }
+  let ttsReady = false;
+  function unlockTTS() {   // iPhone lets the page speak only after a tap; this empty line inside the tap unlocks it
+    if (!TTS || ttsReady) return; ttsReady = true;
+    try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; TTS.speak(u); } catch (_) {}
+  }
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  function typeInstead(why) {
+    const inp = box.querySelector('.sob-in input');
+    add('bot', fmt(why + (isIOS ? '\n\niPhone वर: खालच्या प्रश्नाच्या जागेत दाबा आणि कीबोर्डवरचं 🎤 (Dictation) बटन दाबून बोला. ते दिसत नसेल तर Settings → General → Keyboard → "Enable Dictation" चालू करा.' : '\n\nप्रश्नाच्या जागेत दाबा आणि कीबोर्डवरचं 🎤 बटन दाबून बोला.')));
+    setTimeout(() => inp.focus(), 50);
+  }
   function listen() {
-    if (!SR) return add('bot', 'या ब्राउझरमध्ये बोलून प्रश्न विचारता येत नाही. प्रश्न टाईप करा.');
+    unlockTTS();
+    if (!SR) return typeInstead('या ब्राउझरमध्ये ॲपला थेट बोलून ऐकता येत नाही.');
     if (listening) { try { rec.stop(); } catch (_) {} return; }
     if (TTS) TTS.cancel();
-    rec = new SR(); rec.lang = 'mr-IN'; rec.interimResults = true; rec.maxAlternatives = 1;
     const inp = box.querySelector('.sob-in input'), mic = box.querySelector('.sob-mic');
-    let final = '';
-    rec.onresult = e => { let t = ''; for (let i = 0; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) final = t; } inp.value = t; };
-    rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') add('bot', 'माईकची परवानगी नाही. फोनच्या सेटिंगमध्ये या ॲपला / ब्राउझरला Microphone ची परवानगी द्या.');
-      else if (e.error === 'no-speech') add('bot', 'काही ऐकू आलं नाही. 🎤 दाबून परत बोला.'); };
-    rec.onend = () => { listening = false; mic.classList.remove('rec'); const q = (final || inp.value).trim(); inp.value = ''; if (q) ask(q); };
-    try { rec.start(); listening = true; mic.classList.add('rec'); } catch (_) { listening = false; }
+    const langs = ['mr-IN', 'hi-IN', 'en-IN'];
+    const start = li => {
+      rec = new SR(); rec.lang = langs[li]; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+      let final = '', failed = false, heard = false;
+      rec.onstart = () => { inp.placeholder = '🎤 ऐकतोय… बोला'; };
+      rec.onresult = e => { heard = true; let t = ''; for (let i = 0; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) final = t; } inp.value = t; };
+      rec.onerror = e => {
+        failed = true;
+        if (e.error === 'language-not-supported' && li < langs.length - 1) { failed = 'retry'; return; }
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') typeInstead('माईक किंवा बोलून ऐकण्याची परवानगी मिळाली नाही. फोनच्या Settings मध्ये Safari / ब्राउझरला Microphone आणि Speech Recognition ची परवानगी द्या.');
+        else if (e.error === 'no-speech') add('bot', 'काही ऐकू आलं नाही. 🎤 दाबून परत बोला.');
+        else if (e.error !== 'aborted') typeInstead('बोलणं ऐकता आलं नाही (' + e.error + ').');
+      };
+      rec.onend = () => {
+        listening = false; mic.classList.remove('rec'); inp.placeholder = 'प्रश्न लिहा… उदा. रजा कशी टाकायची?';
+        if (failed === 'retry') return start(li + 1);
+        const q = (final || inp.value).trim(); inp.value = '';
+        if (q) return ask(q);
+        if (!failed && !heard) add('bot', 'काही ऐकू आलं नाही. 🎤 दाबून परत बोला.');
+      };
+      try { rec.start(); listening = true; mic.classList.add('rec'); } catch (err) { listening = false; mic.classList.remove('rec'); typeInstead('बोलणं सुरू करता आलं नाही.'); }
+    };
+    start(0);
   }
+
   function fmt(a) { return esc(a).replace(/\n/g, '<br>'); }
   function add(who, html) {
     const list = box.querySelector('.sob-msgs');
@@ -274,8 +304,8 @@ Check In किंवा साईट बदल करताना लिहि�
     w.querySelector('.sob-fab').onclick = () => toggle();
     w.querySelector('.sob-x').onclick = () => { if (TTS) TTS.cancel(); if (listening) try { rec.stop(); } catch (_) {} toggle(false); };
     w.querySelector('.sob-mic').onclick = () => listen();
-    w.querySelectorAll('[data-sobmode]').forEach(b => b.onclick = () => setMode(b.dataset.sobmode));
-    w.querySelector('.sob-in').onsubmit = e => { e.preventDefault(); const i = e.target.querySelector('input'); ask(i.value); i.value = ''; };
+    w.querySelectorAll('[data-sobmode]').forEach(b => b.onclick = () => { unlockTTS(); setMode(b.dataset.sobmode); });
+    w.querySelector('.sob-in').onsubmit = e => { e.preventDefault(); unlockTTS(); const i = e.target.querySelector('input'); ask(i.value); i.value = ''; };
     w.addEventListener('click', e => { const sy = e.target.closest('.sob-say'); if (sy) { const m0 = mode; mode = 'voice'; speak(sy.closest('.sob-b').dataset.say || ''); mode = m0; return; } });
     w.addEventListener('click', e => { const b = e.target.closest('[data-sob]'); if (!b) return; const x = KB.find(k => k.id === b.dataset.sob); if (x) { add('me', x.t); setTimeout(() => answer(x), 200); } });
   };
