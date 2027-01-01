@@ -893,6 +893,19 @@
   let H2C = null;
   const h2cLib = () => H2C || (H2C = new Promise((ok, no) => { if (window.html2canvas) return ok(window.html2canvas); const sc = document.createElement('script');
     sc.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'; sc.onload = () => ok(window.html2canvas); sc.onerror = () => { H2C = null; no(new Error('JPEG बनवणारं साधन लोड झालं नाही, नेट तपासा')); }; document.head.appendChild(sc); }));
+  // projects tracked in their own MIS tracker tab
+  function mtReportHTML(d) {
+    const prs = PD.pr.filter(x => x.mis_url && LIVE[x.id] && LIVE[x.id].rt && LIVE[x.id].rt.rows.length); if (!prs.length) return '';
+    const stages = ['नवीन', ...RT_COLS.filter(c => Array.isArray(c[2])).map(c => c[1])];
+    return prs.map(x => { const L = LIVE[x.id], R = L.rt.rows, un = r => `${String(r[1]).replace(/\s*WING/i, '')}-${r[2]}`;
+      const cnt = st => R.filter(r => (rtStep(r) || 'नवीन') === st).length, used = stages.filter(st => cnt(st));
+      const lineToday = R.filter(r => isoOf(r[12]) === d), regToday = R.filter(r => isoOf(r[19]) === d), regDone = R.filter(r => rtDone(r[18])).length;
+      const forms = L.acf ? L.acf.rows.length : null, tb2 = (rows, cols) => rows.length ? `<table class="rp-t"><thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="rp-none">—</p>';
+      return `<div class="rp-h">🏢 ${esc(x.name)} · MIS tracker</div>
+        <div class="rp-kp"><div><b>${R.length}</b><span>ट्रॅकरमध्ये</span></div><div><b>${forms == null ? '—' : forms}</b><span>Agreement Conf. आले</span></div><div><b>${lineToday.length}</b><span>आज लाईनअप</span></div><div><b>${regToday.length}</b><span>आज रजिस्ट्रेशन</span></div><div><b>${regDone}</b><span>एकूण झाली</span></div></div>
+        <table class="rp-t"><thead><tr>${used.map(st => `<th>${esc(st)}</th>`).join('')}</tr></thead><tbody><tr>${used.map(st => `<td><b>${cnt(st)}</b></td>`).join('')}</tr></tbody></table>
+        ${lineToday.length || regToday.length ? `<div class="sub" style="margin-top:6px"><b>आज</b></div>${tb2([...new Set([...lineToday, ...regToday])], [['Unit', r => `<b>${esc(un(r))}</b>`], ['Applicant', r => esc(r[3])], ['Lineup', r => esc(r[12] || '')], ['Reg. status', r => esc(r[18] || '')], ['Reg. no.', r => esc(r[20] || '')]])}` : ''}`; }).join('');
+  }
   function regReportHTML(d) {
     const live = PD.rg.filter(r => r.status !== 'cancelled'), prs = PD.pr.filter(x => live.some(r => r.project_id === x.id));
     const bn = id => (PD.b.find(b => b.id === id) || {}).name || '';
@@ -910,6 +923,7 @@
         ...RSTEP.map(([k, t], i) => [esc(t.split(' / ')[0]), x => live.filter(r => r.project_id === x.id && (rStep(r) || {}).i === i).length])])}
       <div class="rp-h">📊 प्रोजेक्टनुसार</div>${tbl(prs, [['Partner · Project', x => `<b>${esc(bn(x.builder_id))}</b> · ${esc(x.name)}`], ['Total', x => cnt(live.filter(r => r.project_id === x.id)).total], ['Lineup', x => cnt(live.filter(r => r.project_id === x.id)).up], ['e-SBTR paid', x => cnt(live.filter(r => r.project_id === x.id)).sd], ['Registered', x => cnt(live.filter(r => r.project_id === x.id)).reg], ['Handed over', x => cnt(live.filter(r => r.project_id === x.id)).ho]])}
       <div class="rp-h">⏭ पुढची लाईनअप (7 दिवस)</div>${tbl(live.filter(r => r.reg_date > d && r.reg_date <= addDaysISO(d, 7) && !r.registered_on).sort((a, b) => (a.reg_date + (a.reg_time || '')).localeCompare(b.reg_date + (b.reg_time || ''))), [['Date', r => esc(fmtDate(r.reg_date))], ['Project', r => esc(prName(r.project_id))], ['Unit', r => `<b>${esc(flatOf(r))}</b>`], ['Customer', r => esc(r.customer_name)], ['Status', r => esc(stepTxt(r))]])}
+      ${mtReportHTML(d)}
       <div class="rp-foot">Second Opnion · SO Team · ${esc(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}</div>`;
   }
   const addDaysISO = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
@@ -945,6 +959,7 @@
     } else if (P.view === 'report') {
       V.innerHTML = `${crumbs()}<div class="card"><div class="card-head"><h3>📄 Registration report</h3><span><input class="input" type="date" id="rpD" value="${esc(P.rd || today())}" style="width:auto;display:inline-block"> <button class="btn btn-gold btn-sm" id="rpJ">⬇ JPEG</button></span></div>
         <div style="overflow-x:auto"><div id="rpBox" class="rp-box">${regReportHTML(P.rd || today())}</div></div></div>`;
+      PD.pr.filter(x => x.mis_url && x.active !== false && !LIVE[x.id]).forEach(x => loadLive(x));
       $('#rpD').onchange = e => { P.rd = e.target.value || today(); $('#rpBox').innerHTML = regReportHTML(P.rd); };
       $('#rpJ').onclick = e => busy(e.currentTarget, async () => { try { const h2c = await h2cLib(); const c = await h2c($('#rpBox'), { scale: 2, backgroundColor: '#ffffff', useCORS: true });
         const a = document.createElement('a'); a.href = c.toDataURL('image/jpeg', 0.92); a.download = `registration-report-${P.rd || today()}.jpg`; document.body.appendChild(a); a.click(); a.remove(); toast('JPEG तयार ✔', 'ok'); } catch (err) { logErr('report jpeg', err); fail(err); } });
@@ -1015,7 +1030,9 @@
   const SIDX = c => c.charCodeAt(0) - 65;
   const q1 = t => `'${t}'`;
   const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-  const isoOf = v => { const m = String(v || '').trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})$/); if (!m || !MON[m[2].toLowerCase()]) return '';
+  const isoOf = v => { const t0 = String(v || '').trim(); let m0 = t0.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m0) return `${m0[1]}-${m0[2]}-${m0[3]}`;
+    m0 = t0.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/); if (m0) { let y = +m0[3]; if (y < 100) y += 2000; if (+m0[2] >= 1 && +m0[2] <= 12) return `${y}-${m0[2].padStart(2, '0')}-${m0[1].padStart(2, '0')}`; }
+    const m = t0.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})$/); if (!m || !MON[m[2].toLowerCase()]) return '';
     const y = m[3].length === 2 ? 2000 + +m[3] : +m[3]; return `${y}-${String(MON[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`; };
   const numOf = v => +String(v || '').replace(/[₹,\s]/g, '') || 0;
   async function loadLive(x) {
@@ -1041,6 +1058,7 @@
           LIVE[x.id].acf = { tab: at, head, map, rows: a.slice(Math.max(0, hi) + 1).filter(r => r.some(c => String(c).trim())) }; } } catch (e) { logErr('partners acf', e); } }
     if (P.view === 'pr' && P.pr === x.id && $('#ptLive')) $('#ptLive').innerHTML = liveHTML(x);
     if (P.view === 'list' && $('#ptSum')) $('#ptSum').innerHTML = partnerStatusHTML();
+    if (P.view === 'report' && $('#rpBox')) $('#rpBox').innerHTML = regReportHTML(P.rd || today());
   }
   const LDONE = v => /^(done|yes|received|regist|ok|complete)/i.test(String(v || '').trim());
   function liveStages(L) {
@@ -1129,6 +1147,7 @@
     try { const j = await drive({ action: 'sheetget', sheet: sheetIdOf(x.mis_url), ranges: [`${q1(T_RT)}!A1:AB1500`] }); const d = j.data || {}, k = Object.keys(d)[0], a = (k && d[k]) || [];
       L.rt = { rows: a.slice(1).filter(r => String(r[2] || '').trim() && String(r[3] || '').trim()) }; } catch (e) { L.rt = { rows: [] }; logErr('partners rt get', e); }
     if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
+    if (P.view === 'report' && $('#rpBox')) $('#rpBox').innerHTML = regReportHTML(P.rd || today());
   }
   function acfHTML(x, L) {
     const A = L.acf; if (!A || !A.rows.length) return '';
