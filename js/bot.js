@@ -164,13 +164,64 @@ Check In किंवा साईट बदल करताना लिहि�
   const isThanks = q => /(thank|thanks|धन्यवाद|आभार|thx|ok thanks|बरं|ठीक आहे)/i.test(q);
 
   let open = false, box, ctx = {};
+  // ---------- voice: the phone's own free speech (no outside service) ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const TTS = window.speechSynthesis;
+  let mode = 'chat', rec = null, listening = false, voice = null;
+  function pickVoice() {
+    if (!TTS) return null;
+    const vs = TTS.getVoices(); if (!vs.length) return null;
+    const male = /male(?!.*female)|rishi|hemant|ravi|prabhat|madhur|kalpesh|\bman\b/i, female = /female|woman|lekha|kalpana|swara|aarohi|heera|neerja|sangeeta|google/i;
+    const rank = v => {
+      let r = 0; const l = (v.lang || '').toLowerCase().replace('_', '-');
+      if (l.startsWith('mr')) r += 100; else if (l.startsWith('hi')) r += 60; else if (l === 'en-in') r += 20; else return -1;
+      if (male.test(v.name)) r -= 50; if (female.test(v.name)) r += 15;
+      if (/natural|neural|enhanced|premium|online/i.test(v.name)) r += 10;
+      if (v.localService === false) r += 3;
+      return r;
+    };
+    return vs.map(v => [rank(v), v]).filter(x => x[0] >= 0).sort((a, b) => b[0] - a[0]).map(x => x[1])[0] || null;
+  }
+  if (TTS) { voice = pickVoice(); TTS.onvoiceschanged = () => { voice = pickVoice(); }; }
+  const speakText = t => String(t).replace(/<[^>]+>/g, ' ').replace(/[🙏😊✔✅⏳📍🔄🏁⏱✎📸💵☰＋→•⋮🔔]/g, ' ').replace(/\b(\d+)\.\s/g, '$1) ').replace(/\s+/g, ' ').trim();
+  function speak(t) {
+    if (!TTS || mode !== 'voice') return;
+    TTS.cancel();
+    const parts = speakText(t).match(/[^.।!?\n]+[.।!?]?/g) || [];
+    parts.forEach(p => { const u = new SpeechSynthesisUtterance(p.trim()); if (!u.text) return;
+      if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'mr-IN';
+      u.rate = 0.95; u.pitch = 1.08; TTS.speak(u); });
+  }
+  function setMode(m) {
+    mode = m; box.classList.toggle('voice', m === 'voice');
+    box.querySelectorAll('[data-sobmode]').forEach(b => b.classList.toggle('on', b.dataset.sobmode === m));
+    if (m === 'chat' && TTS) TTS.cancel();
+    if (m === 'voice') {
+      if (!SR) add('bot', 'या फोनच्या ब्राउझरमध्ये बोलून प्रश्न विचारण्याची सोय नाही. Android वर Chrome मध्ये ॲप उघडा. उत्तरं मात्र मी बोलून सांगेन.');
+      else add('bot', fmt('🎤 बटन दाबा आणि मराठीत प्रश्न विचारा. मी उत्तर बोलून सांगेन.'));
+    }
+  }
+  function listen() {
+    if (!SR) return add('bot', 'या ब्राउझरमध्ये बोलून प्रश्न विचारता येत नाही. प्रश्न टाईप करा.');
+    if (listening) { try { rec.stop(); } catch (_) {} return; }
+    if (TTS) TTS.cancel();
+    rec = new SR(); rec.lang = 'mr-IN'; rec.interimResults = true; rec.maxAlternatives = 1;
+    const inp = box.querySelector('.sob-in input'), mic = box.querySelector('.sob-mic');
+    let final = '';
+    rec.onresult = e => { let t = ''; for (let i = 0; i < e.results.length; i++) { t += e.results[i][0].transcript; if (e.results[i].isFinal) final = t; } inp.value = t; };
+    rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') add('bot', 'माईकची परवानगी नाही. फोनच्या सेटिंगमध्ये या ॲपला / ब्राउझरला Microphone ची परवानगी द्या.');
+      else if (e.error === 'no-speech') add('bot', 'काही ऐकू आलं नाही. 🎤 दाबून परत बोला.'); };
+    rec.onend = () => { listening = false; mic.classList.remove('rec'); const q = (final || inp.value).trim(); inp.value = ''; if (q) ask(q); };
+    try { rec.start(); listening = true; mic.classList.add('rec'); } catch (_) { listening = false; }
+  }
   function fmt(a) { return esc(a).replace(/\n/g, '<br>'); }
   function add(who, html) {
     const list = box.querySelector('.sob-msgs');
     list.insertAdjacentHTML('beforeend', who === 'bot'
-      ? `<div class="sob-row bot"><span class="sob-av">${AVATAR}</span><div class="sob-b">${html}</div></div>`
+      ? `<div class="sob-row bot"><span class="sob-av">${AVATAR}</span><div class="sob-b">${html}${mode === 'voice' && TTS ? '<button type="button" class="sob-say" title="परत ऐका">🔊</button>' : ''}</div></div>`
       : `<div class="sob-row me"><div class="sob-b">${esc(html)}</div></div>`);
     list.scrollTop = list.scrollHeight;
+    if (who === 'bot') { const last = list.lastElementChild.querySelector('.sob-b'); const c = last.cloneNode(true); c.querySelectorAll('.sob-chips,.sob-say').forEach(x => x.remove()); last.dataset.say = c.textContent; speak(c.textContent); }
   }
   function chips(ids) {
     return `<div class="sob-chips">${ids.map(id => { const x = KB.find(k => k.id === id); return x ? `<button type="button" data-sob="${id}">${esc(x.t)}</button>` : ''; }).join('')}</div>`;
@@ -206,13 +257,17 @@ Check In किंवा साईट बदल करताना लिहि�
     w.innerHTML = `<button type="button" class="sob-fab" aria-label="SO मदत">${AVATAR}<i></i></button>
       <div class="sob-panel" role="dialog" aria-label="SO मदत">
         <div class="sob-head"><span class="sob-av">${AVATAR}</span><div><b>SO मदत</b><div class="sob-sub">SO Team ॲपबद्दल मराठीत मदत</div></div><button type="button" class="sob-x" aria-label="Close">✕</button></div>
+        <div class="sob-modes"><button type="button" data-sobmode="chat" class="on">💬 Chat / टाईप</button><button type="button" data-sobmode="voice">🎤 Voice / आवाज</button></div>
         <div class="sob-msgs"></div>
-        <form class="sob-in"><input type="text" placeholder="प्रश्न लिहा… उदा. रजा कशी टाकायची?" maxlength="300" autocomplete="off"><button type="submit" aria-label="Send">➤</button></form>
+        <form class="sob-in"><button type="button" class="sob-mic" aria-label="बोलून विचारा">🎤</button><input type="text" placeholder="प्रश्न लिहा… उदा. रजा कशी टाकायची?" maxlength="300" autocomplete="off"><button type="submit" aria-label="Send">➤</button></form>
       </div>`;
     document.body.appendChild(w); box = w;
     w.querySelector('.sob-fab').onclick = () => toggle();
-    w.querySelector('.sob-x').onclick = () => toggle(false);
+    w.querySelector('.sob-x').onclick = () => { if (TTS) TTS.cancel(); if (listening) try { rec.stop(); } catch (_) {} toggle(false); };
+    w.querySelector('.sob-mic').onclick = () => listen();
+    w.querySelectorAll('[data-sobmode]').forEach(b => b.onclick = () => setMode(b.dataset.sobmode));
     w.querySelector('.sob-in').onsubmit = e => { e.preventDefault(); const i = e.target.querySelector('input'); ask(i.value); i.value = ''; };
+    w.addEventListener('click', e => { const sy = e.target.closest('.sob-say'); if (sy) { const m0 = mode; mode = 'voice'; speak(sy.closest('.sob-b').dataset.say || ''); mode = m0; return; } });
     w.addEventListener('click', e => { const b = e.target.closest('[data-sob]'); if (!b) return; const x = KB.find(k => k.id === b.dataset.sob); if (x) { add('me', x.t); setTimeout(() => answer(x), 200); } });
   };
   window.soBotUnmount = function () { const w = document.getElementById('soBot'); if (w) w.remove(); open = false; };
