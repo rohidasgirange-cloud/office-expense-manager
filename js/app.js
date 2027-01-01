@@ -1135,8 +1135,12 @@
         const okF = c === 'K' ? `<div class="field"><label>Customer approval / कस्टमरची मंजुरी</label><select class="input" name="cOK">${['PENDING', 'APPROVED'].map(o => `<option ${(r._ok ? 'APPROVED' : 'PENDING') === o ? 'selected' : ''}>${o}</option>`).join('')}</select>${r._ok ? `<div class="sub muted">✔ ${esc(r._ok)}</div>` : ''}</div>` : '';
         return okF + `<div class="field"><label>${esc(t)}</label>${Array.isArray(k) ? `<select class="input" name="c${c}">${[...new Set([...k, v0].filter(Boolean))].map(o => `<option ${o === v0 ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
           : k === 'date' ? `<input class="input" type="date" name="c${c}" value="${isoOf(v0)}">` : `<input class="input" name="c${c}" value="${esc(v0)}">`}</div>`; }).join('')}
-      <div class="form-actions"><button class="btn btn-gold" type="submit">Save to MIS</button></div></form>`, (wr, close) => {
+      <div class="form-actions"><button class="btn btn-ghost" type="button" data-rtwa>📲 WhatsApp</button><button class="btn btn-gold" type="submit">Save to MIS</button></div></form>`, (wr, close) => {
       const f = wr.querySelector('#rtF');
+      wr.querySelector('[data-rtwa]').onclick = () => { const un = `${String(w).replace(/\s*WING/i, '')}-${u}`, done = [], steps = RT_COLS.filter(c => Array.isArray(c[2]));
+        steps.forEach(([c, t]) => { if (rtDone(r[cIdx(c)])) done.push([t, c === 'S' && r[19] ? r[19] : c === 'X' && r[27] ? r[27] : '']); if (c === 'J' && r._ok) done.push(['Customer approval', r._ok]); });
+        const nx = steps.find(([c]) => !rtDone(r[cIdx(c)]));
+        waOffer({ kind: 'status', status: waStatus(r[3], un, x.name, done, nx ? nx[1] : '', r[12] && !rtDone(r[18]) ? r[12] : ''), mobile: rtMobile(L, w, u), name: r[3], unit: un, project: x.name, date: isoOf(r[12]) }); };
       f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
         const set = {}; RT_COLS.forEach(([c, , k]) => { const nv = f.elements['c' + c].value, ov = r[cIdx(c)] || ''; if (k === 'date' ? nv !== isoOf(ov) : nv !== ov) set[c] = nv; });
         const okNow = f.elements.cOK.value === 'APPROVED';
@@ -1146,9 +1150,14 @@
         if (set.K && rtDone(set.K) && !(okNow || r._ok)) return toast('आधी Customer approval करा', 'err');
         if (!Object.keys(set).length) { close(); toast('सेव्ह झालं ✔', 'ok'); return loadRt(x); }
         try { await drive({ action: 'sheetset', sheet: sheetIdOf(x.mis_url), tab: T_RT, wing: w, unit: u, set }); } catch (err) { logErr('partners rt set', err); return fail(err); }
-        close(); toast('MIS ट्रॅकरमध्ये सेव्ह झालं ✔', 'ok'); await loadRt(x); }); });
+        close(); toast('MIS ट्रॅकरमध्ये सेव्ह झालं ✔', 'ok'); await loadRt(x);
+        const kind = okNow && !r._ok ? 'ok' : set.J && rtDone(set.J) ? 'draft' : set.M ? 'lineup' : set.S && rtDone(set.S) ? 'reg' : set.X && rtDone(set.X) ? 'handover' : set.L && rtDone(set.L) ? 'esbtr' : null;
+        if (kind) waOffer({ kind, mobile: rtMobile(L, w, u), name: r[3], unit: `${String(w).replace(/\s*WING/i, '')}-${u}`, project: x.name, date: set.M || isoOf(r[12]) }); }); });
     });
   }
+  function rtMobile(L, w, u) { const A = L.acf; if (!A || !(A.map.mobile >= 0)) return ''; const W = String(w).replace(/\s*WING/i, '').trim().toUpperCase();
+    const row = A.rows.slice().reverse().find(r => { let wg = A.map.wing >= 0 ? String(r[A.map.wing] || '').trim().toUpperCase() : '', fl = String(r[A.map.flat] || '').trim(); const m = !wg && fl.match(/^([A-Za-z]{1,3})\s*[-/ ]\s*(\w+)$/); if (m) { wg = m[1].toUpperCase(); fl = m[2]; } return wg.replace(/\s*WING/i, '') === W && fl === String(u).trim(); });
+    return row ? row[A.map.mobile] : ''; }
   async function loadRt(x) {
     const L = LIVE[x.id]; if (!L) return;
     try { const j = await drive({ action: 'sheetget', sheet: sheetIdOf(x.mis_url), ranges: [`${q1(T_RT)}!A1:AB1500`] }); const d = j.data || {}, k = Object.keys(d)[0], a = (k && d[k]) || [];
@@ -1413,6 +1422,37 @@
     try { await drive({ action: 'sheetset', sheet: sheetIdOf(pj.mis_url), tab: T_APP, wing: reg.wing || '-', unit: reg.flat_no, set }); if (LIVE[pj.id]) delete LIVE[pj.id]; }
     catch (e) { logErr('partners mis push', e); toast('MIS शीटमध्ये लिहिता आलं नाही: ' + e.message, 'err'); }
   }
+  // one-tap WhatsApp update to the customer: opens WhatsApp with the number and the message filled in; the person presses Send
+  const waNum = m => { let d = String(m || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '0') d = d.slice(1); if (d.length === 10) d = '91' + d; return d.length >= 11 && d.length <= 13 ? d : ''; };
+  const WA_MSG = {
+    draft: (n, u, pj) => `नमस्कार ${n},\n${pj} मधील ${u} च्या Agreement चा ड्राफ्ट तुम्हाला ईमेलवर पाठवला आहे. कृपया तपासून तुमची मंजुरी कळवा.\n- Second Opnion`,
+    ok: (n, u, pj) => `नमस्कार ${n},\n${pj} ${u} च्या ड्राफ्टला मंजुरी दिल्याबद्दल धन्यवाद. पुढची प्रक्रिया सुरू करत आहोत.\n- Second Opnion`,
+    paid: (n, u, pj) => `नमस्कार ${n},\n${pj} ${u} ची स्टॅम्प ड्युटी (e-SBTR) भरली आहे. e-SBTR ची प्रत मिळाली की कळवतो.\n- Second Opnion`,
+    sd: (n, u, pj) => `नमस्कार ${n},\n${pj} ${u} ची स्टॅम्प ड्युटी मिळाली आहे. पुढची प्रक्रिया सुरू आहे.\n- Second Opnion`,
+    esbtr: (n, u, pj) => `नमस्कार ${n},\n${pj} ${u} चं e-SBTR तयार झालं आहे. रजिस्ट्रेशनची तारीख लवकरच कळवतो.\n- Second Opnion`,
+    lineup: (n, u, pj, d, t) => `नमस्कार ${n},\n${pj} ${u} चं रजिस्ट्रेशन ${d}${t ? ' रोजी ' + t + ' वाजता' : ' रोजी'} आहे. कृपया आधार कार्ड, PAN कार्ड आणि फोटोसह वेळेवर या.\n- Second Opnion`,
+    reg: (n, u, pj) => `नमस्कार ${n},\n${pj} ${u} चं रजिस्ट्रेशन आज पूर्ण झालं. अभिनंदन!\n- Second Opnion`,
+    copy: (n, u, pj) => `नमस्कार ${n},\n${pj} ${u} च्या रजिस्ट्रेशनची कॉपी तयार आहे. ती घेण्याची वेळ कळवा.\n- Second Opnion`,
+    handover: (n, u, pj) => `नमस्कार ${n},\n${pj} ${u} ची रजिस्टर्ड कागदपत्रं तुम्हाला दिली आहेत. धन्यवाद!\n- Second Opnion`
+  };
+  const STEP_WA = { draft_on: 'draft', cust_ok_on: 'ok', sd_recd_on: 'sd', esbtr_paid_on: 'paid', esbtr_recd_on: 'esbtr', registered_on: 'reg', regcopy_on: 'copy', handover_on: 'handover' };
+  const WA_LABEL = { status: 'सध्याचं स्टेटस (सगळे टप्पे)', draft: 'ड्राफ्ट पाठवला', ok: 'मंजुरी मिळाली', sd: 'स्टॅम्प ड्युटी आली', paid: 'e-SBTR भरलं', esbtr: 'e-SBTR मिळालं', lineup: 'रजिस्ट्रेशनची तारीख', reg: 'रजिस्ट्रेशन झालं', copy: 'कॉपी तयार', handover: 'कागदपत्रं दिली' };
+  // the customer's flat so far: each step done with its date, and what comes next
+  function waStatus(n, u, pj, done, next, lineup) {
+    return `नमस्कार ${n},\n${pj} मधील तुमच्या ${u} फ्लॅटच्या रजिस्ट्रेशनचे अपडेट्स:\n${done.length ? done.map(([t, d]) => `✅ ${t}${d ? ' - ' + d : ''}`).join('\n') : '⏳ प्रक्रिया सुरू आहे'}${lineup ? `\n📅 रजिस्ट्रेशनची तारीख: ${lineup}` : ''}${next ? `\n➡ पुढचा टप्पा: ${next}` : ''}\n- Second Opnion`;
+  }
+  function waOffer(o) {
+    const num = waNum(o.mobile), all = {}; Object.keys(WA_LABEL).forEach(k => { if (k === 'status') { if (o.status) all[k] = o.status; } else all[k] = WA_MSG[k](o.name || '', o.unit || '', o.project || '', o.date ? fmtDate(o.date) : '', o.time ? hm12(o.time) : ''); });
+    const msg = all[o.kind] || all.status || all.draft;
+    modal('📲 कस्टमरला WhatsApp', `<p class="sub">${esc(o.name || '')} · ${esc(o.unit || '')}</p>
+      <select class="input" id="waK" style="margin-bottom:8px">${Object.keys(all).map(k => `<option value="${k}" ${all[k] === msg ? 'selected' : ''}>${esc(WA_LABEL[k])}</option>`).join('')}</select>
+      <textarea class="input" id="waTx" rows="8">${esc(msg)}</textarea>
+      ${num ? `<div class="form-actions"><a class="btn btn-gold" id="waGo" href="#" target="_blank" rel="noopener">📲 WhatsApp उघडा (+${esc(num)})</a></div><p class="sub muted">WhatsApp उघडेल, मेसेज भरलेला असेल. फक्त Send दाबा.</p>`
+        : '<p class="reason">या कस्टमरचा मोबाईल नंबर नाही. रजिस्ट्रेशनमध्ये नंबर टाका.</p>'}`, (w, close) => {
+      w.querySelector('#waK').onchange = e => { w.querySelector('#waTx').value = all[e.target.value]; w.querySelector('#waTx').dispatchEvent(new Event('input')); };
+      const a = w.querySelector('#waGo'); if (a) { const upd = () => { a.href = `https://wa.me/${num}?text=${encodeURIComponent(w.querySelector('#waTx').value)}`; }; upd(); w.querySelector('#waTx').oninput = upd; a.addEventListener('click', () => setTimeout(close, 400)); }
+    });
+  }
   function regDialog(r, pre) {
     const inPr = r || (P.view === 'pr' && P.pr);
     let pr = PD.pr.find(x => x.id === (r ? r.project_id : P.pr)) || {};
@@ -1452,7 +1492,7 @@
       <div class="field"><label>Document no. (रजिस्ट्रेशननंतर)</label><input class="input" name="doc_no" value="${v('doc_no')}"></div>
       <div class="field full"><label>Remarks / शेरा</label><textarea class="input" name="remarks" rows="2">${v('remarks')}</textarea></div>
       <p class="sub muted full">PAN, आधार नंबर इथे टाकू नका.${r ? ` · शेवटचा बदल: ${esc(personName(r.updated_by || r.created_by))}, ${esc(fmtDateTime(r.updated_at))}` : ''}</p>
-      <div class="form-actions">${r ? `<button class="btn btn-ghost" type="button" data-regexp>＋ Expense</button>` : ''}<button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
+      <div class="form-actions">${r ? `<button class="btn btn-ghost" type="button" data-regexp>＋ Expense</button> <button class="btn btn-ghost" type="button" data-regwa>📲 WhatsApp</button>` : ''}<button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
       const f = w.querySelector('#prF');
       { const E = f.elements, rate = () => { const q = E.pid ? PD.pr.find(x => x.id === +E.pid.value) : pr; return q && q.stamp_rate != null ? +q.stamp_rate : 6; };
         const auto = { sd: !E.stamp_duty.value, rf: !E.reg_fee.value };
@@ -1467,6 +1507,9 @@
       if (f.elements.sd_file) f.elements.sd_file.onchange = () => { const c = rsAll.find(x => x.dataset.rs === 'sd_recd_on'); if (f.elements.sd_file.files[0] && c && !c.checked && !c.disabled) { c.checked = true; c.onchange(); } };
       w.querySelectorAll('[data-attphoto]').forEach(b => b.onclick = () => openBill(b.dataset.attphoto));
       if (f.elements.pid) f.elements.pid.onchange = () => { const q = PD.pr.find(x => x.id === +f.elements.pid.value); if (q && q.sro) f.elements.sro.value = q.sro; };
+      const wb = w.querySelector('[data-regwa]'); if (wb) wb.onclick = () => { const done = RSTEP.filter(([k]) => r[k]).map(([k, t]) => [t.split(' / ')[1] || t, fmtDate(r[k])]), nx = RSTEP.find(([k]) => !r[k]);
+        waOffer({ kind: 'status', status: waStatus(r.customer_name, flatOf(r), pr.name, done, nx ? nx[1].split(' / ')[1] || nx[1] : '', r.reg_date && !r.registered_on ? fmtDate(r.reg_date) + (r.reg_time ? ' ' + hm12(r.reg_time) : '') : ''),
+          mobile: r.customer_mobile, name: r.customer_name, unit: flatOf(r), project: pr.name, date: r.reg_date, time: r.reg_time }); };
       const ex = w.querySelector('[data-regexp]'); if (ex) ex.onclick = () => { close(); expDialog(pr.builder_id, pr.id, r.id); };
       f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
         const E = f.elements, num = k => E[k].value === '' ? null : +E[k].value, txt = k => E[k].value.trim() || null;
@@ -1485,7 +1528,10 @@
         const { data: sv, error } = r ? await S.sb.from('builder_regs').update(row).eq('id', r.id).select() : await S.sb.from('builder_regs').insert(row).select();
         if (error) return fail(error);
         if (sv && sv[0]) pushToMis(sv[0]);
-        close(); toast('Saved ✔', 'ok'); await loadPartners(); if (P.view !== 'pr') { P.view = 'pr'; P.pr = pr.id; P.b = pr.builder_id; } drawPartners(); }); });
+        const nv = sv && sv[0]; let waK = null;
+        if (nv) { RSTEP.forEach(([k]) => { if (nv[k] && !(r && r[k]) && STEP_WA[k]) waK = STEP_WA[k]; }); if (!waK && nv.reg_date && nv.reg_date !== (r && r.reg_date) && nv.reg_date >= today()) waK = 'lineup'; }
+        close(); toast('Saved ✔', 'ok'); await loadPartners(); if (P.view !== 'pr') { P.view = 'pr'; P.pr = pr.id; P.b = pr.builder_id; } drawPartners();
+        if (waK) waOffer({ kind: waK, mobile: nv.customer_mobile, name: nv.customer_name, unit: flatOf(nv), project: pr.name, date: nv.reg_date, time: nv.reg_time }); }); });
     });
   }
   function expDialog(bid, pid, rid) {
