@@ -888,10 +888,44 @@
     return `<div class="kpis">${kpi('Registrations', c.total, `${c.lineup} lineup · ${c.docs_ready} docs ready`, 'blue')}${kpi('Stamp duty भरली', c.stamp, `of ${c.total}`, 'amber')}
       ${kpi('Registered', c.registered + c.index2 + c.delivered, `${c.index2} Index II · ${c.delivered} delivered`, 'green')}${kpi('Expenses / खर्च', inr(money), '', 'red')}</div>`;
   }
+  const prName = id => (PD.pr.find(x => x.id === id) || {}).name || '';
+  const isDate = v => Object.prototype.toString.call(v) === '[object Date]' && !isNaN(v);
+  let H2C = null;
+  const h2cLib = () => H2C || (H2C = new Promise((ok, no) => { if (window.html2canvas) return ok(window.html2canvas); const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'; sc.onload = () => ok(window.html2canvas); sc.onerror = () => { H2C = null; no(new Error('JPEG बनवणारं साधन लोड झालं नाही, नेट तपासा')); }; document.head.appendChild(sc); }));
+  function regReportHTML(d) {
+    const live = PD.rg.filter(r => r.status !== 'cancelled'), prs = PD.pr.filter(x => live.some(r => r.project_id === x.id));
+    const bn = id => (PD.b.find(b => b.id === id) || {}).name || '';
+    const stepTxt = r => { const s0 = rStep(r); return s0 ? `${s0.t.split(' / ')[0]} (${fmtDate(s0.d)})` : 'नवीन'; };
+    const tbl = (rows, cols) => rows.length ? `<table class="rp-t"><thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="rp-none">—</p>';
+    const all = { today: live.filter(r => r.reg_date === d), steps: [], done: live.filter(r => r.registered_on === d) };
+    live.forEach(r => RSTEP.forEach(([k, t]) => { if (r[k] === d) all.steps.push({ r, t }); }));
+    const cnt = rs => ({ total: rs.length, up: rs.filter(r => r.reg_date && r.reg_date >= d && !r.registered_on).length, reg: rs.filter(r => r.registered_on).length, ho: rs.filter(r => r.handover_on).length, sd: rs.filter(r => r.esbtr_paid_on).length });
+    const T = cnt(live);
+    return `<div class="rp-head">${logoHTML()}<div><div class="rp-title">Registration Report / रजिस्ट्रेशन रिपोर्ट</div><div class="rp-date">${esc(new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div></div></div>
+      <div class="rp-kp"><div><b>${all.today.length}</b><span>आजची रजिस्ट्रेशन</span></div><div><b>${all.done.length}</b><span>आज झाली</span></div><div><b>${all.steps.length}</b><span>आज अपडेट</span></div><div><b>${T.up}</b><span>पुढे लाईनअप</span></div><div><b>${T.reg}</b><span>एकूण झाली</span></div></div>
+      <div class="rp-h">📅 आजची रजिस्ट्रेशन</div>${tbl(all.today.sort((a, b) => String(a.reg_time || '').localeCompare(String(b.reg_time || ''))), [['Time', r => r.reg_time ? esc(hm12(r.reg_time)) : '—'], ['Project', r => esc(prName(r.project_id))], ['Unit', r => `<b>${esc(flatOf(r))}</b>`], ['Customer', r => esc(r.customer_name)], ['Status', r => esc(stepTxt(r))]])}
+      <div class="rp-h">✅ आज झालेले टप्पे</div>${tbl(all.steps, [['Project', x => esc(prName(x.r.project_id))], ['Unit', x => `<b>${esc(flatOf(x.r))}</b>`], ['Customer', x => esc(x.r.customer_name)], ['Step', x => esc(x.t.split(' / ')[0])]])}
+      <div class="rp-h">📈 Progress / कोणत्या टप्प्यावर किती</div>${tbl(prs, [['Project', x => `<b>${esc(x.name)}</b>`], ['नवीन', x => live.filter(r => r.project_id === x.id && !rStep(r)).length],
+        ...RSTEP.map(([k, t], i) => [esc(t.split(' / ')[0]), x => live.filter(r => r.project_id === x.id && (rStep(r) || {}).i === i).length])])}
+      <div class="rp-h">📊 प्रोजेक्टनुसार</div>${tbl(prs, [['Partner · Project', x => `<b>${esc(bn(x.builder_id))}</b> · ${esc(x.name)}`], ['Total', x => cnt(live.filter(r => r.project_id === x.id)).total], ['Lineup', x => cnt(live.filter(r => r.project_id === x.id)).up], ['e-SBTR paid', x => cnt(live.filter(r => r.project_id === x.id)).sd], ['Registered', x => cnt(live.filter(r => r.project_id === x.id)).reg], ['Handed over', x => cnt(live.filter(r => r.project_id === x.id)).ho]])}
+      <div class="rp-h">⏭ पुढची लाईनअप (7 दिवस)</div>${tbl(live.filter(r => r.reg_date > d && r.reg_date <= addDaysISO(d, 7) && !r.registered_on).sort((a, b) => (a.reg_date + (a.reg_time || '')).localeCompare(b.reg_date + (b.reg_time || ''))), [['Date', r => esc(fmtDate(r.reg_date))], ['Project', r => esc(prName(r.project_id))], ['Unit', r => `<b>${esc(flatOf(r))}</b>`], ['Customer', r => esc(r.customer_name)], ['Status', r => esc(stepTxt(r))]])}
+      <div class="rp-foot">Second Opnion · SO Team · ${esc(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}</div>`;
+  }
+  const addDaysISO = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
   function lineupHTML(rows, title) {
+    const t0 = today(), up0 = rows.filter(r => r.reg_date && r.reg_date >= t0 && !['cancelled'].includes(r.status) && !r.handover_on).sort((a, b) => (a.reg_date + (a.reg_time || '')).localeCompare(b.reg_date + (b.reg_time || '')));
+    const days = [...new Set(up0.map(r => r.reg_date))];
+    const stepCell = r => { const s0 = rStep(r); return s0 ? `<span class="badge ${s0.i >= 3 ? 'b-paid' : 'b-pending'}">${esc(s0.t.split(' / ')[0])}</span><div class="sub muted">${esc(fmtDate(s0.d))}</div>` : '<span class="badge b-nobill">नवीन</span>'; };
+    return `<div class="card"><div class="card-head"><h3>${title || '📅 Registration lineup / पुढची रजिस्ट्रेशन'} (${up0.length})</h3><span><button class="btn btn-ghost btn-sm" data-padd="xl">📥 Excel upload</button> <button class="btn btn-gold btn-sm" data-padd="reg">＋ Registration</button></span></div>
+      ${days.length ? days.slice(0, 30).map(d => { const L0 = up0.filter(r => r.reg_date === d);
+        return `<div class="lu-day"><div class="lu-dh">${d === t0 ? 'आज · ' : ''}${esc(fmtDate(d))} <span class="muted">· ${L0.length}</span></div><div class="table-wrap"><table><tbody>
+        ${L0.map(r => `<tr class="pt-row" data-reg="${r.id}"><td>${r.reg_time ? esc(hm12(r.reg_time)) : '—'}</td><td><b>${esc(flatOf(r))}</b> ${esc(r.customer_name)}<div class="sub muted">${esc(prName(r.project_id))}${r.stamp_duty ? ` · SD ${inr(r.stamp_duty)}` : ''}</div></td><td>${stepCell(r)}</td></tr>`).join('')}</tbody></table></div></div>`; }).join('')
+        : '<p class="muted">पुढच्या तारखेचं रजिस्ट्रेशन नाही.</p>'}</div>`;
+  }
+  function lineupHTMLold(rows, title) {
     const t = today(), up = rows.filter(r => r.reg_date && r.reg_date >= t && ['lineup', 'docs_ready', 'on_hold'].includes(r.status)).sort((a, b) => (a.reg_date + (a.reg_time || '')).localeCompare(b.reg_date + (b.reg_time || '')));
-    const prName = id => (PD.pr.find(x => x.id === id) || {}).name || '';
-    return `<div class="card"><div class="card-head"><h3>${title || '📅 Registration lineup / पुढची रजिस्ट्रेशन'} (${up.length})</h3><button class="btn btn-gold btn-sm" data-padd="reg">＋ Registration</button></div>
+    return `<div class="card"><div class="card-head"><h3>${title || '📅 Registration lineup / पुढची रजिस्ट्रेशन'} (${up.length})</h3><span><button class="btn btn-ghost btn-sm" data-padd="xl">📥 Excel upload</button> <button class="btn btn-gold btn-sm" data-padd="reg">＋ Registration</button></span></div>
       ${up.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Time</th><th>Project</th><th>Flat</th><th>Customer</th><th>Stamp duty</th><th>Status</th></tr></thead><tbody>
       ${up.slice(0, 60).map(r => `<tr class="pt-row" data-reg="${r.id}"><td><b>${r.reg_date === t ? 'आज' : esc(fmtDate(r.reg_date))}</b></td><td>${r.reg_time ? esc(hm12(r.reg_time)) : '—'}</td><td>${esc(prName(r.project_id))}</td><td><b>${esc(flatOf(r))}</b></td><td>${esc(r.customer_name)}</td>
         <td>${r.stamp_paid ? '<span class="badge b-paid">भरली ✔</span>' : '<span class="badge b-rejected">बाकी</span>'}</td><td><span class="badge ${REG_BADGE[r.status]}">${esc(REG_ST[r.status])}</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">पुढच्या तारखेचं रजिस्ट्रेशन नाही.</p>'}</div>`;
@@ -901,13 +935,19 @@
     if (P.view === 'list') {
       const sumEx = PD.ex.reduce((a, x) => a + +x.amount, 0);
       V.innerHTML = `${kpiRow(regCounts(PD.rg), sumEx)}
-        <div class="card"><div class="card-head"><h3>🤝 Partners / पार्टनर्स (${PD.b.filter(b => b.active).length})</h3>${adm ? '<button class="btn btn-gold btn-sm" data-padd="b">＋ Partner</button>' : ''}</div>
+        <div class="card"><div class="card-head"><h3>🤝 Partners / पार्टनर्स (${PD.b.filter(b => b.active).length})</h3><span><button class="btn btn-ghost btn-sm" data-pgo="report">📄 Report</button> ${adm ? '<button class="btn btn-gold btn-sm" data-padd="b">＋ Partner</button>' : ''}</span></div>
         <div class="pt-grid">${PD.b.filter(b => b.active || adm).map(b => { const prs = PD.pr.filter(x => x.builder_id === b.id); const rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)); const c = regCounts(rows);
           return `<button type="button" class="pt-card" data-pgo="b" data-id="${b.id}"><b>${esc(b.name)}</b>${b.active ? '' : ' <span class="badge b-nobill">बंद</span>'}
             <div class="sub">${esc((b.services || []).join(' · '))}</div><div class="pt-nums"><span>${prs.length} projects</span><span>${c.total} regs</span><span>${c.lineup + c.docs_ready} lineup</span></div></button>`; }).join('') || '<p class="muted">अजून पार्टनर नाहीत.</p>'}</div></div>
         <div id="ptSum">${partnerStatusHTML()}</div>
         ${lineupHTML(PD.rg)}`;
       PD.pr.filter(x => x.mis_url && x.active !== false && !LIVE[x.id]).forEach(x => loadLive(x));
+    } else if (P.view === 'report') {
+      V.innerHTML = `${crumbs()}<div class="card"><div class="card-head"><h3>📄 Registration report</h3><span><input class="input" type="date" id="rpD" value="${esc(P.rd || today())}" style="width:auto;display:inline-block"> <button class="btn btn-gold btn-sm" id="rpJ">⬇ JPEG</button></span></div>
+        <div style="overflow-x:auto"><div id="rpBox" class="rp-box">${regReportHTML(P.rd || today())}</div></div></div>`;
+      $('#rpD').onchange = e => { P.rd = e.target.value || today(); $('#rpBox').innerHTML = regReportHTML(P.rd); };
+      $('#rpJ').onclick = e => busy(e.currentTarget, async () => { try { const h2c = await h2cLib(); const c = await h2c($('#rpBox'), { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+        const a = document.createElement('a'); a.href = c.toDataURL('image/jpeg', 0.92); a.download = `registration-report-${P.rd || today()}.jpg`; document.body.appendChild(a); a.click(); a.remove(); toast('JPEG तयार ✔', 'ok'); } catch (err) { logErr('report jpeg', err); fail(err); } });
     } else if (P.view === 'b') {
       const b = PD.b.find(x => x.id === P.b); if (!b) { P.view = 'list'; return drawPartners(); }
       const prs = PD.pr.filter(x => x.builder_id === b.id), rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)), ex = PD.ex.filter(x => x.builder_id === b.id);
@@ -916,7 +956,7 @@
         ${kpiRow(regCounts(rows), ex.reduce((a, x) => a + +x.amount, 0))}
         <div class="card"><div class="card-head"><h3>🏢 Projects (${prs.length})</h3></div><div class="pt-grid">
         ${prs.map(x => { const c = regCounts(PD.rg.filter(r => r.project_id === x.id)); return `<button type="button" class="pt-card" data-pgo="pr" data-id="${x.id}"><b>${esc(x.name)}</b>${x.active ? '' : ' <span class="badge b-nobill">बंद</span>'}
-          <div class="sub">${esc([x.location, x.sro].filter(Boolean).join(' · '))}${x.mis_url ? ' · 📊 MIS' : ''}</div><div class="pt-nums"><span>${c.total} regs</span><span>${c.lineup + c.docs_ready} lineup</span><span>${c.registered + c.index2 + c.delivered} done</span></div></button>`; }).join('') || '<p class="muted">अजून प्रोजेक्ट नाही.</p>'}</div></div>
+          <div class="sub">${esc([x.location, x.sro].filter(Boolean).join(' · '))}${x.mis_url ? ' · 📊 MIS' : ''}${x.reg_owner || Object.keys(x.wing_owners || {}).length ? ` · 👤 ${esc([x.reg_owner && personName(x.reg_owner), ...Object.entries(x.wing_owners || {}).map(([wg, id]) => `${wg}: ${personName(id)}`)].filter(Boolean).join(', '))}` : ''}</div><div class="pt-nums"><span>${c.total} regs</span><span>${c.lineup + c.docs_ready} lineup</span><span>${c.registered + c.index2 + c.delivered} done</span></div></button>`; }).join('') || '<p class="muted">अजून प्रोजेक्ट नाही.</p>'}</div></div>
         ${lineupHTML(rows)}${expCardHTML(ex, b.id, null)}`;
     } else {
       const x = PD.pr.find(y => y.id === P.pr); if (!x) { P.view = 'list'; return drawPartners(); }
@@ -942,7 +982,7 @@
     }
     V.onclick = e => {
       const g = e.target.closest('[data-pgo]'); if (g) { P.view = g.dataset.pgo; if (g.dataset.pgo === 'b') { P.b = +g.dataset.id; } if (g.dataset.pgo === 'pr') { P.pr = +g.dataset.id; P.q = ''; P.st = ''; const pj = PD.pr.find(y => y.id === P.pr); if (pj) P.b = pj.builder_id; if (g.dataset.s && LIVE[P.pr]) LIVE[P.pr].flt = g.dataset.s; } if (g.dataset.pgo === 'list') { P.b = null; P.pr = null; } window.scrollTo(0, 0); return drawPartners(); }
-      const a = e.target.closest('[data-padd]'); if (a) return ({ b: () => builderDialog(null), pr: () => projectDialog(null), reg: () => regDialog(null), exp: () => expDialog(+a.dataset.b, a.dataset.pr ? +a.dataset.pr : null) })[a.dataset.padd]();
+      const a = e.target.closest('[data-padd]'); if (a) return ({ b: () => builderDialog(null), pr: () => projectDialog(null), reg: () => regDialog(null), xl: () => regImportDialog(), exp: () => expDialog(+a.dataset.b, a.dataset.pr ? +a.dataset.pr : null) })[a.dataset.padd]();
       const ed = e.target.closest('[data-pedit]'); if (ed) return ed.dataset.pedit === 'b' ? builderDialog(PD.b.find(x => x.id === +ed.dataset.id)) : projectDialog(PD.pr.find(x => x.id === +ed.dataset.id));
       const r = e.target.closest('[data-reg]'); if (r) { const reg = PD.rg.find(x => x.id === +r.dataset.reg); if (P.view !== 'pr') { P.pr = reg.project_id; P.b = (PD.pr.find(x => x.id === reg.project_id) || {}).builder_id; } return regDialog(reg); }
       const xc = e.target.closest('[data-bexcancel]'); if (xc) { if (!confirm('हा खर्च Cancel करायचा?')) return; return busy(xc, async () => { const { error } = await S.sb.from('builder_expenses').update({ status: 'cancelled' }).eq('id', +xc.dataset.bexcancel); if (error) return fail(error); toast('Cancel केला', 'ok'); await loadPartners(); drawPartners(); }); }
@@ -950,10 +990,15 @@
       const lv = e.target.closest('[data-live]'); if (lv) { const x = PD.pr.find(y => y.id === P.pr);
         if (lv.dataset.live === 'reload') { delete LIVE[x.id]; $('#ptLive').innerHTML = liveHTML(x); return loadLive(x); }
         if (lv.dataset.live === 'flt') { LIVE[x.id].flt = lv.dataset.s || null; $('#ptLive').innerHTML = liveHTML(x); return; }
-        if (lv.dataset.live === 'tab') { LIVE[x.id].tab = lv.dataset.t; $('#ptLive').innerHTML = liveHTML(x); return; }
+        if (lv.dataset.live === 'tab') { LIVE[x.id].tab = lv.dataset.t; if (lv.dataset.t === 'sheet' && !LIVE[x.id].raw) return loadRaw(x, (LIVE[x.id].tabs || [])[0]); $('#ptLive').innerHTML = liveHTML(x); return; }
+        if (lv.dataset.live === 'rmore') { LIVE[x.id].rn = (LIVE[x.id].rn || 60) + 100; $('#ptLive').innerHTML = liveHTML(x); return; }
+        if (lv.dataset.live === 'rtab' || lv.dataset.live === 'rq') return;
         if (lv.dataset.live === 'unit') return liveUnitDialog(x, lv.dataset.w, lv.dataset.u);
         if (lv.dataset.live === 'add') return liveUnitDialog(x, '', '', true); }
     };
+    V.onchange = e => { const t = e.target.closest('[data-live="rtab"]'); if (!t) return; const x = PD.pr.find(y => y.id === P.pr); if (x) { LIVE[x.id].rn = 60; loadRaw(x, t.value); } };
+    V.oninput = e => { const t = e.target.closest('[data-live="rq"]'); if (!t) return; const x = PD.pr.find(y => y.id === P.pr); if (!x || !LIVE[x.id]) return; LIVE[x.id].rq = t.value;
+      clearTimeout(V._rq); V._rq = setTimeout(() => { $('#ptLive').innerHTML = liveHTML(x); const i = $('#ptLive [data-live="rq"]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 350); };
   }
   // ---------- live MIS sheet (read and update through the Drive script; nothing is stored in Supabase) ----------
   const LIVE = {};
@@ -973,13 +1018,15 @@
       const j = await drive({ action: 'sheetget', sheet: id, ranges: [`${q1(T_SUM)}!B5:G6`, `${q1(T_SUM)}!B9:I14`, `${q1(T_DET)}!A1:Z500`, `${q1(T_TRK)}!B4:R500`, `${q1(T_COL)}!A1:H500`, `${q1(T_APP)}!A1:N600`] });
       const d = j.data || {}, get = k => d[Object.keys(d).find(z => z.startsWith(q1(k)))] || null;
       const det = get(T_DET), trk = get(T_TRK), col = get(T_COL);
-      LIVE[x.id] = { ok: true, tab: (LIVE[x.id] || {}).tab || 'steps', tabs: j.tabs || [], at: new Date(),
+      const keepTab = (LIVE[x.id] || {}).tab; const hasDet = !!d[Object.keys(d).find(z => z.startsWith(q1(T_DET)))];
+      LIVE[x.id] = { ok: true, tab: keepTab || (hasDet ? 'steps' : 'sheet'), raw: (LIVE[x.id] || {}).raw, rq: (LIVE[x.id] || {}).rq, tabs: j.tabs || [], at: new Date(),
         key: d[`${q1(T_SUM)}!B5:G6`], wing: d[`${q1(T_SUM)}!B9:I14`],
         detH: det ? det[0] : [], det: det ? det.slice(1).filter(r => r[1] && r[2]) : [],
         trkH: trk ? trk[0] : [], trk: trk ? trk.slice(2).filter(r => r[1] && r[2]) : [],
         colH: col ? col[0] : [], col: col ? col.slice(1).filter(r => r[2] && r[3]) : [],
         app: (get(T_APP) || []).slice(1).filter(r => r[0] && r[1]) };
     } catch (e) { LIVE[x.id] = { ok: false, err: e.message }; logErr('partners sheetget', e); }
+    if (LIVE[x.id].ok && LIVE[x.id].tab === 'sheet' && !LIVE[x.id].raw) loadRaw(x, (LIVE[x.id].tabs || [])[0]);
     if (P.view === 'pr' && P.pr === x.id && $('#ptLive')) $('#ptLive').innerHTML = liveHTML(x);
     if (P.view === 'list' && $('#ptSum')) $('#ptSum').innerHTML = partnerStatusHTML();
   }
@@ -997,12 +1044,18 @@
     return `<div class="card"><div class="card-head"><h3>📊 Partners status / सध्याचं स्टेटस</h3><span class="muted">MIS शीटमधून</span></div>
       ${prs.map(x => { const L = LIVE[x.id];
         const body = !L ? '<p class="muted">आणतोय…</p>' : !L.ok ? `<p class="sub muted">शीट उघडता आली नाही (शीट शेअर + स्क्रिप्ट deploy बाकी?)</p>`
-          : !L.det.length ? '<p class="sub muted">या शीटमध्ये E-Registration चा टॅब सापडला नाही.</p>' : liveStatusHTML(x, L, true);
+          : !L.det.length ? `<p class="sub muted">${(L.tabs || []).length} टॅब · उघडून MIS जशी आहे तशी पाहा</p>` : liveStatusHTML(x, L, true);
         return `<div class="pt-sumrow"><button type="button" class="pt-sumh" data-pgo="pr" data-id="${x.id}"><b>${esc(bn(x.builder_id))}</b> · ${esc(x.name)}${L && L.ok && L.det.length ? ` <span class="muted">· ${L.det.length} units</span>` : ''} ›</button>${body}</div>`; }).join('')}</div>`;
   }
   function liveStatusHTML(x, L, asLink) {
     const S0 = liveStages(L); if (!S0.rows.length) return '';
     return `<div class="pt-st">${S0.order.map(st => `<button type="button" class="pt-stb${L.flt === st ? ' on' : ''}${/Completed/.test(st) ? ' ok' : ''}" ${asLink ? `data-pgo="pr" data-id="${x.id}"` : 'data-live="flt"'} data-s="${esc(st)}"><b>${S0.cnt(st)}</b><span>${esc(st)}</span></button>`).join('')}</div>`;
+  }
+  async function loadRaw(x, tab) {
+    const L = LIVE[x.id]; if (!L || !tab) return; L.raw = { tab, loading: true }; if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
+    try { const j = await drive({ action: 'sheetget', sheet: sheetIdOf(x.mis_url), ranges: [`${q1(tab)}!A1:AZ1500`] }); const d = j.data || {}, k = Object.keys(d)[0];
+      L.raw = k && d[k] ? { tab, rows: d[k] } : { tab, err: 'हा टॅब वाचता आला नाही' }; } catch (e) { L.raw = { tab, err: e.message }; }
+    if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
   }
   function liveHTML(x) {
     const L = LIVE[x.id];
@@ -1039,9 +1092,21 @@
       <div class="table-wrap"><table><thead><tr><th>Unit</th><th>Name</th>${L.colH.slice(4, 8).map(h => `<th class="num">${esc(h)}</th>`).join('')}</tr></thead><tbody>
       ${L.col.map(r => `<tr><td><b>${esc(r[2])}-${esc(r[3])}</b></td><td>${esc(r[1])}</td>${[4, 5, 6, 7].map(i => `<td class="num"${i % 2 && numOf(r[i]) > 0 ? ' style="color:var(--red)"' : ''}>${inr(numOf(r[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <p class="sub muted">हे आकडे शीटमधूनच येतात; ॲपमधून बदलता येत नाहीत.</p>`; }
+    if (tab === 'sheet') { const T0 = L.raw || {}, rows = T0.rows || [];
+      const hi = rows.findIndex(r => r.filter(v => String(v).trim()).length >= 3), H = hi >= 0 ? rows[hi] : [], D = hi >= 0 ? rows.slice(hi + 1).filter(r => r.some(v => String(v).trim())) : [];
+      const last = H.reduce((a, v, i) => String(v).trim() ? i : a, 0), cols = Math.max(last, ...D.slice(0, 50).map(r => r.reduce((a, v, i) => String(v).trim() ? i : a, 0))) + 1;
+      const qq = (L.rq || '').toLowerCase(), D2 = qq ? D.filter(r => r.join(' ').toLowerCase().includes(qq)) : D;
+      body = `<div class="filters" style="margin:0 0 8px"><select class="input" data-live="rtab" style="width:auto">${(L.tabs || []).map(t => `<option ${t === T0.tab ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        <input class="input" data-live="rq" placeholder="शोधा: नाव, फ्लॅट…" value="${esc(L.rq || '')}" style="max-width:220px"></div>
+        ${!T0.tab ? '<p class="muted">टॅब निवडा.</p>' : T0.loading ? '<p class="muted">शीटमधून आणतोय…</p>' : T0.err ? `<p class="reason">${esc(T0.err)}</p>`
+        : `<div class="sub muted">${esc(T0.tab)} · ${D2.length} · MIS मधून, फक्त बघण्यासाठी</div><div class="rcards">
+          ${D2.slice(0, L.rn || 60).map(r => { const kv = Array.from({ length: cols }, (_, i) => [String(H[i] || '').trim(), String(r[i] == null ? '' : r[i]).trim()]).filter(([h, v]) => v && h);
+            const title = kv.slice(0, 3).map(x => x[1]).join(' · ');
+            return `<div class="rcard"><div class="rc-t">${esc(title)}</div><dl>${kv.slice(3).map(([h, v]) => `<dt>${esc(h)}</dt><dd>${/^(done|yes|received|regist|paid|ok)/i.test(v) ? `<span class="badge b-paid">${esc(v)}</span>` : /^(pending|no|not)/i.test(v) ? `<span class="badge b-pending">${esc(v)}</span>` : esc(v)}</dd>`).join('')}</dl></div>`; }).join('')}</div>
+          ${D2.length > (L.rn || 60) ? `<button type="button" class="btn btn-ghost btn-sm" data-live="rmore">आणखी दाखवा (${D2.length - (L.rn || 60)})</button>` : ''}`}`; }
     if (tab === 'wing' && L.wing) body = `<div class="table-wrap"><table><thead><tr>${L.wing[0].map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${L.wing.slice(1).filter(r => r[0]).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-    return `<div class="card pt-live"><div class="card-head"><h3>📊 Live MIS · ${L.det.length} units</h3><span><button class="btn btn-gold btn-sm" data-live="add">＋ Tracker case</button> <button class="btn btn-ghost btn-sm" data-live="reload" title="Refresh">↻</button></span></div>
-      ${key}${stat}<div class="filters" style="margin:6px 0 10px">${tb('steps', 'Steps / टप्पे')}${tb('trk', 'Tracker')}${tb('det', 'E-Registration steps')}${tb('col', 'Payments / पैसे')}${L.wing ? tb('wing', 'Wing-wise') : ''}</div>${body}
+    return `<div class="card pt-live"><div class="card-head"><h3>📊 Live MIS${L.det.length ? ` · ${L.det.length} units` : ''}</h3><span>${L.det.length ? '<button class="btn btn-gold btn-sm" data-live="add">＋ Tracker case</button> ' : ''}<button class="btn btn-ghost btn-sm" data-live="reload" title="Refresh">↻</button></span></div>
+      ${key}${stat}<div class="filters" style="margin:6px 0 10px">${L.det.length ? tb('steps', 'Steps / टप्पे') + tb('trk', 'Tracker') + tb('det', 'E-Registration steps') + tb('col', 'Payments / पैसे') : ''}${L.wing ? tb('wing', 'Wing-wise') : ''}${tb('sheet', '📄 MIS रिपोर्ट्स')}</div>${body}
       <p class="sub muted">माहिती थेट MIS शीटमधून, ${esc(L.at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))} ला आणली. ओळीवर दाबून अपडेट करा, बदल शीटमध्येच सेव्ह होतो.</p></div>`;
   }
   function liveUnitDialog(x, w, u, isNew) {
@@ -1084,7 +1149,7 @@
             if (E.sD.value !== isoOf(a[3])) set.D = E.sD.value;
             RSTEPS.forEach(([c, , k]) => { if (k === 'date') { if (E['s' + c].value !== isoOf(a[SIDX(c)])) set[c] = E['s' + c].value; } });
             for (const [c, , k] of RSTEPS) if (k === 'file' && E['f' + c].files[0]) { const file = E['f' + c].files[0];
-              const up = await putFile(`${S.me.id}/partner-${W}-${U}-${c}-${Date.now()}.jpg`.replace(/[^\w.\/-]+/g, '_'), file);
+              const up = await putFile(`${S.me.id}/mis-partner-${W}-${U}-${c}-${Date.now()}.jpg`.replace(/[^\w.\/-]+/g, '_'), file);
               if (up.error) throw up.error; if (isDrive(up.path)) set[c] = 'https://drive.google.com/file/d/' + up.path.slice(7) + '/view'; }
             if (E.sL.value.trim() !== (a[11] || '')) set.L = E.sL.value.trim();
             if (Object.keys(set).length && (Object.keys(set).length > 1 || !set.C)) await drive({ action: 'sheetset', sheet: id, tab: T_APP, wing: W, unit: U, set }); }
@@ -1127,19 +1192,119 @@
       <div class="field full"><label>Project name</label><input class="input" name="name" required value="${esc(x ? x.name : '')}"></div>
       <div class="field"><label>Location / ठिकाण</label><input class="input" name="location" value="${esc(x ? x.location || '' : '')}"></div>
       <div class="field"><label>SRO / रजिस्ट्रेशन ऑफिस</label><input class="input" name="sro" value="${esc(x ? x.sro || '' : '')}" placeholder="e.g. Haveli 12"></div>
+      <div class="field"><label>Stamp duty rate / स्टॅम्प ड्युटी (%)</label><input class="input" type="number" step="0.01" min="0" max="20" name="srate" value="${esc(x && x.stamp_rate != null ? x.stamp_rate : 6)}"></div>
       <div class="field full"><label>MIS sheet link (Google Sheets, ऐच्छिक)</label><input class="input" name="mis" value="${esc(x ? x.mis_url || '' : '')}" placeholder="https://docs.google.com/spreadsheets/d/…"></div>
+      ${(() => { const ppl = activePeople(), op = (sel) => `<option value="">— कोणीही —</option>${ppl.map(q => `<option value="${q.id}" ${sel === q.id ? 'selected' : ''}>${esc(realName(q) || q.email)}</option>`).join('')}`;
+        const wo = Object.entries((x && x.wing_owners) || {}); while (wo.length < 4) wo.push(['', '']);
+        return `<div class="field full"><b>👤 टप्पे कोण अपडेट करणार</b> <span class="muted">(Admin सगळं बदलू शकतात)</span></div>
+        <div class="field full"><label>Responsible person / जबाबदार व्यक्ती</label><select class="input" name="owner">${op(x && x.reg_owner)}</select></div>
+        <div class="field full"><label>Wing-wise (ऐच्छिक) <span class="muted">· विंगला वेगळी व्यक्ती असेल तर</span></label>${wo.map(([wg, id], i) => `<div class="grid2" style="margin-bottom:6px"><input class="input" name="ww${i}" value="${esc(wg)}" placeholder="Wing, e.g. A" maxlength="5"><select class="input" name="wp${i}">${op(id)}</select></div>`).join('')}</div>
+        <div class="field full"><label>e-SBTR paid कोण नोंदवणार</label><div class="seg">${ppl.map(q => `<label><input type="checkbox" name="eu" value="${q.id}" ${x && (x.esbtr_users || []).includes(q.id) ? 'checked' : ''}> ${esc(realName(q) || q.email)}</label>`).join('')}</div></div>`; })()}
       ${x ? `<div class="field"><label class="check"><input type="checkbox" name="active" ${x.active ? 'checked' : ''}> Active / चालू</label></div>` : ''}
       <div class="form-actions"><button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
       const f = w.querySelector('#ppF');
       f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button'), async () => {
         const mis = f.elements.mis.value.trim();
         if (mis && !/^https:\/\/docs\.google\.com\//.test(mis)) return toast('MIS ची लिंक docs.google.com ची हवी', 'err');
-        const row = { name: f.elements.name.value.trim(), location: f.elements.location.value.trim() || null, sro: f.elements.sro.value.trim() || null, mis_url: mis || null };
+        const row = { name: f.elements.name.value.trim(), location: f.elements.location.value.trim() || null, sro: f.elements.sro.value.trim() || null, mis_url: mis || null, stamp_rate: f.elements.srate.value === '' ? 6 : +f.elements.srate.value, reg_owner: f.elements.owner.value || null,
+          esbtr_users: [...f.querySelectorAll('[name=eu]:checked')].map(c => c.value), wing_owners: {} };
+        for (let i = 0; i < 4; i++) { const wg = f.elements['ww' + i].value.trim().toUpperCase(), id = f.elements['wp' + i].value; if (wg && id) row.wing_owners[wg] = id; }
         if (x) row.active = f.elements.active.checked; else { row.builder_id = P.b; row.active = true; }
         const { data, error } = x ? await S.sb.from('builder_projects').update(row).eq('id', x.id).select() : await S.sb.from('builder_projects').insert(row).select();
         if (error) return fail(error);
         close(); toast('Saved ✔', 'ok'); await loadPartners(); if (!x && data && data[0]) { P.view = 'pr'; P.pr = data[0].id; } drawPartners(); }); });
     });
+  }
+  // stamp duty and registration fee, rounded up to the next ₹100
+  const up100 = n => Math.ceil(n / 100) * 100;
+  const stampOf = (av, rate) => up100(av * rate / 100);
+  const regFeeOf = () => 30000;
+  let XLSXP = null;
+  const xlsxLib = () => XLSXP || (XLSXP = new Promise((ok, no) => { if (window.XLSX) return ok(window.XLSX); const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; sc.onload = () => ok(window.XLSX); sc.onerror = () => { XLSXP = null; no(new Error('Excel वाचणारं साधन लोड झालं नाही, नेट तपासा')); }; document.head.appendChild(sc); }));
+  const XL_COLS = [['wing', 'Wing', /^(wing|bldg|building|tower|block)/i], ['flat', 'Flat / Unit no.', /(flat|unit|apartment|apt|shop)\s*(no|number|#)?/i],
+    ['name', 'Customer name', /(customer|applicant|purchaser|buyer|client|allottee).*(name)?|^name/i], ['date', 'Registration date', /(reg(istration|n)?\.?\s*(date|dt)|lineup|appointment|slot|^date)/i],
+    ['time', 'Time', /time/i], ['av', 'Agreement value', /(agreement|agr\.?|sale|consideration|deal)\s*(value|amount|price|cost)|^av$|total\s*value/i], ['pct', 'Stamp duty %', /(stamp|sd|s\.d\.).*(%|percent|rate)|^%$|^(sd|stamp)\s*%?$/i], ['mobile', 'Mobile', /(mobile|phone|contact|cell)/i]];
+  function xlDate(v) {
+    if (isDate(v)) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+    if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + v * 864e5); return d.toISOString().slice(0, 10); }
+    const t = String(v || '').trim(); if (!t) return null;
+    let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    m = t.match(/^(\d{1,2})[\/\-. ](\d{1,2}|[A-Za-z]{3,9})[\/\-. ,]*(\d{2,4})/); if (!m) return null;
+    const mons = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' '); let mo = /\d/.test(m[2]) ? +m[2] : mons.indexOf(m[2].slice(0, 3).toLowerCase()) + 1; let y = +m[3]; if (y < 100) y += 2000;
+    if (!mo || mo > 12 || +m[1] > 31) return null; return `${y}-${String(mo).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  }
+  const xlNum = v => typeof v === 'number' ? v : +String(v || '').replace(/[^\d.]/g, '') || null;
+  const xlTime = v => { if (typeof v === 'number' && v < 1) { const mi = Math.round(v * 1440); return `${String(Math.floor(mi / 60)).padStart(2, '0')}:${String(mi % 60).padStart(2, '0')}`; } if (isDate(v)) return `${String(v.getHours()).padStart(2, '0')}:${String(v.getMinutes()).padStart(2, '0')}`;
+    const m = String(v || '').match(/(\d{1,2})[:.](\d{2})\s*(am|pm)?/i); if (!m) return null; let h = +m[1]; if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12; if (m[3] && /am/i.test(m[3]) && h === 12) h = 0; return `${String(h).padStart(2, '0')}:${m[2]}`; };
+  function regImportDialog() {
+    const choose = PD.pr.filter(x => x.active !== false && (P.view !== 'b' || x.builder_id === P.b) && (P.view !== 'pr' || x.id === P.pr));
+    if (!choose.length) return toast('आधी Partner मध्ये Project टाका / Add a project first', 'err');
+    const bName = id => (PD.b.find(b => b.id === id) || {}).name || '';
+    let rows = [], head = [], map = {};
+    modal('📥 Excel upload · Registration lineup', `<form class="form" id="xlF">
+      <div class="field full"><label>Project / प्रोजेक्ट</label><select class="input" name="pid">${choose.map(x => `<option value="${x.id}">${esc(x.name)} · ${esc(bName(x.builder_id))} · SD ${esc(x.stamp_rate != null ? x.stamp_rate : 6)}%</option>`).join('')}</select></div>
+      <div class="field full"><label>बिल्डरची Excel (.xlsx / .xls / .csv)</label><input class="input" type="file" name="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"></div>
+      <div class="field full" id="xlMap"></div><div class="field full" id="xlPrev"></div>
+      <div class="form-actions"><button class="btn btn-gold" type="submit" disabled>Lineup मध्ये टाका</button></div></form>`, (w, close) => {
+      const f = w.querySelector('#xlF'), E = f.elements, sub = f.querySelector('button[type=submit]');
+      const pj = () => PD.pr.find(x => x.id === +E.pid.value) || choose[0], rate = () => pj().stamp_rate != null ? +pj().stamp_rate : 6;
+      const val = (r, k) => map[k] >= 0 ? r[map[k]] : '';
+      const parsed = () => rows.map(r => { let wg = String(val(r, 'wing') || '').trim(), fl = String(val(r, 'flat') || '').trim();
+          const m = !wg && fl.match(/^([A-Za-z]{1,3})\s*[-/ ]\s*(\w+)$/); if (m) { wg = m[1]; fl = m[2]; }
+          const av = xlNum(val(r, 'av')); let pc = map.pct >= 0 ? val(r, 'pct') : ''; pc = typeof pc === 'number' ? (pc < 1 ? pc * 100 : pc) : xlNum(pc); const rt = pc && pc > 0 && pc <= 20 ? pc : rate();
+          return { wing: wg.toUpperCase() || null, flat_no: fl, customer_name: String(val(r, 'name') || '').trim(), reg_date: xlDate(val(r, 'date')), reg_time: map.time >= 0 ? xlTime(val(r, 'time')) : null,
+            agreement_value: av, stamp_duty: av ? stampOf(av, rt) : null, sd_pct: rt, reg_fee: 30000, customer_mobile: String(val(r, 'mobile') || '').trim() || null }; })
+        .filter(x => x.flat_no && x.customer_name);
+      const draw = () => {
+        w.querySelector('#xlMap').innerHTML = head.length ? `<label>कॉलम जुळवा <span class="muted">(आपोआप ओळखले, चुकले असतील तर बदला)</span></label><div class="grid2">${XL_COLS.map(([k, t]) => `<div><span class="sub">${esc(t)}</span><select class="input" data-xm="${k}"><option value="-1">— नाही —</option>${head.map((h, i) => `<option value="${i}" ${map[k] === i ? 'selected' : ''}>${esc(h || `Column ${i + 1}`)}</option>`).join('')}</select></div>`).join('')}</div>` : '';
+        w.querySelectorAll('[data-xm]').forEach(sl => sl.onchange = () => { map[sl.dataset.xm] = +sl.value; draw(); });
+        const list = parsed(), ex = list.filter(x => PD.rg.some(r => r.project_id === pj().id && r.status !== 'cancelled' && String(r.wing || '').toUpperCase() === String(x.wing || '') && String(r.flat_no) === x.flat_no));
+        w.querySelector('#xlPrev').innerHTML = !head.length ? '' : `<div class="sub"><b>${list.length}</b> registrations सापडली${ex.length ? ` · ${ex.length} आधीपासून आहेत (त्यांची तारीख/माहिती अपडेट होईल)` : ''} · स्टॅम्प ड्युटी Excel मधल्या % नुसार (नसेल तर ${rate()}%), 100 च्या पटीत वर, रजिस्ट्रेशन फी ₹30,000</div>
+          <div class="table-wrap"><table><thead><tr><th>Unit</th><th>Customer</th><th>Reg. date</th><th class="num">Agreement</th><th class="num">Stamp duty</th><th class="num">Reg. fee</th></tr></thead><tbody>
+          ${list.slice(0, 80).map(x => `<tr><td><b>${esc([x.wing, x.flat_no].filter(Boolean).join('-'))}</b></td><td>${esc(x.customer_name)}</td><td>${x.reg_date ? esc(fmtDate(x.reg_date)) : '<span class="badge b-rejected">तारीख नाही</span>'}${x.reg_time ? ' ' + esc(hm12(x.reg_time)) : ''}</td>
+            <td class="num">${x.agreement_value ? inr(x.agreement_value) : '—'}</td><td class="num">${x.stamp_duty ? `${inr(x.stamp_duty)} <span class="muted">(${esc(+x.sd_pct.toFixed(2))}%)</span>` : '—'}</td><td class="num">${x.reg_fee ? inr(x.reg_fee) : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+        sub.disabled = !list.length;
+      };
+      E.pid.onchange = draw;
+      E.file.onchange = () => { const file = E.file.files[0]; if (!file) return; sub.disabled = true; w.querySelector('#xlPrev').innerHTML = '<p class="muted">Excel वाचतोय…</p>';
+        xlsxLib().then(async X => { const wb = X.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+          let best = null;
+          wb.SheetNames.forEach(n => { const a = X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' });
+            for (let i = 0; i < Math.min(a.length, 15); i++) { const h = a[i].map(c => String(c || '').trim()); const sc = XL_COLS.filter(([, , re]) => h.some(c => re.test(c))).length;
+              if (h.some(c => XL_COLS[1][2].test(c)) && (!best || sc > best.sc)) best = { sc, a, i, h }; } });
+          if (!best) { head = []; rows = []; w.querySelector('#xlPrev').innerHTML = '<p class="reason">या Excel मध्ये Flat / Unit चा कॉलम सापडला नाही.</p>'; return; }
+          head = best.h; rows = best.a.slice(best.i + 1).filter(r => r.some(c => String(c).trim()));
+          map = {}; const used = new Set();
+          XL_COLS.forEach(([k, , re]) => { const i = head.findIndex((c, j) => !used.has(j) && re.test(c)); map[k] = i; if (i >= 0) used.add(i); });
+          draw(); }).catch(e => { w.querySelector('#xlPrev').innerHTML = `<p class="reason">${esc(e.message)}</p>`; logErr('partners xlsx', e); });
+      };
+      f.addEventListener('submit', e => { e.preventDefault(); busy(sub, async () => {
+        const list = parsed(), pid = pj().id; let add = 0, upd = 0;
+        const fresh = [];
+        for (const x of list) {
+          const old = PD.rg.find(r => r.project_id === pid && r.status !== 'cancelled' && String(r.wing || '').toUpperCase() === String(x.wing || '') && String(r.flat_no) === x.flat_no);
+          if (old) { const ch = {}; if (x.sd_pct == null) delete x.sd_pct; ['customer_name', 'reg_date', 'reg_time'].forEach(k => { if (x[k] && x[k] !== (k === 'reg_time' && old[k] ? hm(old[k]) : old[k])) ch[k] = x[k]; });
+            ['agreement_value', 'stamp_duty', 'reg_fee', 'customer_mobile'].forEach(k => { if (x[k] && old[k] == null) ch[k] = x[k]; });
+            if (Object.keys(ch).length) { delete ch.sd_pct; const { error } = await S.sb.from('builder_regs').update(ch).eq('id', old.id); if (error) return fail(error); upd++; } }
+          else { const { sd_pct, ...y } = x; fresh.push({ ...y, project_id: pid, status: 'lineup', deal_type: 'agreement', sro: pj().sro || null }); }
+        }
+        for (let i = 0; i < fresh.length; i += 100) { const { error } = await S.sb.from('builder_regs').insert(fresh.slice(i, i + 100)); if (error) return fail(error); add += Math.min(100, fresh.length - i); }
+        close(); toast(`${add} नवीन, ${upd} अपडेट ✔`, 'ok'); await loadPartners();
+        (async () => { for (const r0 of PD.rg.filter(r => r.project_id === pid && list.some(x => x.flat_no === String(r.flat_no) && String(x.wing || '') === String(r.wing || '').toUpperCase()))) await pushToMis(r0); })(); P.view = 'pr'; P.pr = pid; P.b = pj().builder_id; drawPartners(); }); });
+    });
+  }
+  const RSTEP = [['draft_on', 'Draft ready / ड्राफ्ट तयार'], ['sd_recd_on', 'Stamp duty received / स्टॅम्प ड्युटी आली'], ['esbtr_paid_on', 'e-SBTR paid / भरलं'], ['esbtr_recd_on', 'e-SBTR hard copy received / मिळालं'],
+    ['registered_on', 'Registration done / झालं'], ['regcopy_on', 'Registration copy received'], ['handover_on', 'Hard copy handed over / दिली']];
+  const regOwner = (pr, wing) => ((pr && pr.wing_owners) || {})[String(wing || '').trim().toUpperCase()] || (pr && pr.reg_owner) || null;
+  const rStep = r => { for (let i = RSTEP.length - 1; i >= 0; i--) if (r[RSTEP[i][0]]) return { i, t: RSTEP[i][1], d: r[RSTEP[i][0]] }; return null; };
+  // copy a registration's steps into the project's MIS sheet (APP TRACKER tab), best effort
+  const dlink = pth => pth && isDrive(pth) ? 'https://drive.google.com/file/d/' + pth.slice(7) + '/view' : (pth || '');
+  async function pushToMis(reg) {
+    const pj = PD.pr.find(x => x.id === reg.project_id); if (!pj || !pj.mis_url || !reg.flat_no) return;
+    const set = { C: reg.customer_name || '', D: reg.reg_date || '', E: reg.draft_on || '', F: reg.sd_recd_on || '', G: dlink(reg.sd_shot), H: reg.esbtr_paid_on || '', I: reg.esbtr_recd_on || '', J: dlink(reg.esbtr_photo), K: reg.registered_on || '', L: reg.remarks || '', O: reg.regcopy_on || '', P: reg.handover_on || '' };
+    try { await drive({ action: 'sheetset', sheet: sheetIdOf(pj.mis_url), tab: T_APP, wing: reg.wing || '-', unit: reg.flat_no, set }); if (LIVE[pj.id]) delete LIVE[pj.id]; }
+    catch (e) { logErr('partners mis push', e); toast('MIS शीटमध्ये लिहिता आलं नाही: ' + e.message, 'err'); }
   }
   function regDialog(r) {
     const inPr = r || (P.view === 'pr' && P.pr);
@@ -1158,7 +1323,7 @@
       <div class="field"><label>Email</label><input class="input" type="email" name="customer_email" value="${v('customer_email')}"></div>
       <div class="field"><label>Type / प्रकार</label><select class="input" name="deal_type">${Object.entries(BDEAL).map(([k, t]) => `<option value="${k}" ${(r ? r.deal_type : 'agreement') === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
       <div class="field"><label>Agreement value (₹)</label><input class="input" type="number" step="0.01" name="agreement_value" value="${v('agreement_value')}"></div>
-      <div class="field"><label>Stamp duty (₹)</label><input class="input" type="number" step="0.01" name="stamp_duty" value="${v('stamp_duty')}"></div>
+      <div class="field"><label>Stamp duty (₹) <span class="muted" data-srate>· ${esc(pr.stamp_rate != null ? pr.stamp_rate : 6)}% आपोआप</span></label><input class="input" type="number" step="0.01" name="stamp_duty" value="${v('stamp_duty')}"></div>
       <div class="field"><label class="check"><input type="checkbox" name="stamp_paid" ${r && r.stamp_paid ? 'checked' : ''}> Stamp duty भरली</label></div>
       <div class="field"><label>Stamp duty date</label><input class="input" type="date" name="stamp_paid_on" value="${v('stamp_paid_on')}"></div>
       <div class="field"><label>Challan / GRN no.</label><input class="input" name="stamp_ref" value="${v('stamp_ref')}"></div>
@@ -1167,23 +1332,52 @@
       <div class="field"><label>Registration date / लाईनअप तारीख</label><input class="input" type="date" name="reg_date" value="${v('reg_date')}"></div>
       <div class="field"><label>Time</label><input class="input" type="time" name="reg_time" value="${r && r.reg_time ? hm(r.reg_time) : ''}"></div>
       <div class="field"><label>SRO</label><input class="input" name="sro" value="${v('sro', pr.sro || '')}"></div>
+      <div class="field full"><b>🧾 Steps / टप्पे</b> <span class="muted">(टिक केलं की आजची तारीख लागते; एकदा लागलेला टप्पा फक्त Admin बदलू शकतात)</span></div>
+      ${(() => { const adm = isAdmin(), own = regOwner(pr, r ? r.wing : ''), me = S.me.id;
+        const may = k => adm || (k === 'esbtr_paid_on' ? !(pr.esbtr_users || []).length || (pr.esbtr_users || []).includes(me) : !own || own === me);
+        const who = k => k === 'esbtr_paid_on' ? ((pr.esbtr_users || []).map(personName).join(' / ') || 'कोणीही') : own ? personName(own) : 'कोणीही';
+        return RSTEP.map(([k, t], i) => { const set = r && r[k], lock = !adm && (set || !may(k));
+          return `<div class="field"><label class="check"><input type="checkbox" data-rs="${k}" ${set ? 'checked' : ''} ${lock ? 'disabled' : ''}> ${esc(t)}</label>
+            ${adm ? `<input class="input" type="date" name="${k}" value="${v(k)}">` : `<input type="hidden" name="${k}" value="${v(k)}"><div class="sub muted">${set ? '✔ ' + esc(fmtDate(r[k])) : may(k) ? 'टिक केलं की आजची तारीख लागेल' : 'फक्त ' + esc(who(k))}</div>`}</div>`; }).join(''); })()}
+      <div class="field"><label>Stamp duty screenshot</label>${r && r.sd_shot ? `<button type="button" class="btn btn-ghost btn-sm" data-attphoto="${esc(r.sd_shot)}">📷 पाहा</button> ` : ''}<input class="input" type="file" name="sd_file" accept="image/*"></div>
+      <div class="field"><label>e-SBTR photo / फोटो</label>${r && r.esbtr_photo ? `<button type="button" class="btn btn-ghost btn-sm" data-attphoto="${esc(r.esbtr_photo)}">📷 पाहा</button> ` : ''}<input class="input" type="file" name="esbtr_file" accept="image/*" capture="environment"></div>
       <div class="field"><label>Status</label><select class="input" name="status">${Object.entries(REG_ST).map(([k, t]) => `<option value="${k}" ${(r ? r.status : 'lineup') === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
       <div class="field"><label>Document no. (रजिस्ट्रेशननंतर)</label><input class="input" name="doc_no" value="${v('doc_no')}"></div>
-      <div class="field"><label>Registered on</label><input class="input" type="date" name="registered_on" value="${v('registered_on')}"></div>
       <div class="field full"><label>Remarks / शेरा</label><textarea class="input" name="remarks" rows="2">${v('remarks')}</textarea></div>
       <p class="sub muted full">PAN, आधार नंबर इथे टाकू नका.${r ? ` · शेवटचा बदल: ${esc(personName(r.updated_by || r.created_by))}, ${esc(fmtDateTime(r.updated_at))}` : ''}</p>
       <div class="form-actions">${r ? `<button class="btn btn-ghost" type="button" data-regexp>＋ Expense</button>` : ''}<button class="btn btn-gold" type="submit">Save</button></div></form>`, (w, close) => {
       const f = w.querySelector('#prF');
+      { const E = f.elements, rate = () => { const q = E.pid ? PD.pr.find(x => x.id === +E.pid.value) : pr; return q && q.stamp_rate != null ? +q.stamp_rate : 6; };
+        const auto = { sd: !E.stamp_duty.value, rf: !E.reg_fee.value };
+        E.stamp_duty.addEventListener('input', () => { auto.sd = false; }); E.reg_fee.addEventListener('input', () => { auto.rf = false; });
+        const calc = () => { const av = +E.agreement_value.value || 0; if (!av) return; if (auto.sd) E.stamp_duty.value = stampOf(av, rate()); if (auto.rf) E.reg_fee.value = regFeeOf(av); };
+        E.agreement_value.addEventListener('input', calc); if (E.pid) E.pid.addEventListener('change', () => { const sp = w.querySelector('[data-srate]'); if (sp) sp.textContent = `· ${rate()}% आपोआप`; calc(); }); }
+      const rsAll = [...f.querySelectorAll('[data-rs]')], base = rsAll.map(c => c.disabled);
+      const seq = () => rsAll.forEach((c, i) => { c.disabled = base[i] || (i > 0 && !rsAll[i - 1].checked); });
+      rsAll.forEach((cb, i) => { const dt = f.elements[cb.dataset.rs]; cb.onchange = () => { if (cb.checked && !dt.value) dt.value = today(); if (!cb.checked) { dt.value = ''; rsAll.slice(i + 1).forEach(c2 => { if (!c2.disabled || isAdmin()) { c2.checked = false; f.elements[c2.dataset.rs].value = ''; } }); } seq(); };
+        if (dt.type !== 'hidden') dt.addEventListener('input', () => { cb.checked = !!dt.value; seq(); }); });
+      seq();
+      if (f.elements.sd_file) f.elements.sd_file.onchange = () => { const c = rsAll.find(x => x.dataset.rs === 'sd_recd_on'); if (f.elements.sd_file.files[0] && c && !c.checked && !c.disabled) { c.checked = true; c.onchange(); } };
+      w.querySelectorAll('[data-attphoto]').forEach(b => b.onclick = () => openBill(b.dataset.attphoto));
       if (f.elements.pid) f.elements.pid.onchange = () => { const q = PD.pr.find(x => x.id === +f.elements.pid.value); if (q && q.sro) f.elements.sro.value = q.sro; };
       const ex = w.querySelector('[data-regexp]'); if (ex) ex.onclick = () => { close(); expDialog(pr.builder_id, pr.id, r.id); };
       f.addEventListener('submit', e => { e.preventDefault(); busy(f.querySelector('button[type=submit]'), async () => {
         const E = f.elements, num = k => E[k].value === '' ? null : +E[k].value, txt = k => E[k].value.trim() || null;
         const row = { wing: txt('wing'), flat_no: E.flat_no.value.trim(), customer_name: E.customer_name.value.trim(), customer_mobile: txt('customer_mobile'), customer_email: txt('customer_email'),
           deal_type: E.deal_type.value, agreement_value: num('agreement_value'), stamp_duty: num('stamp_duty'), stamp_paid: E.stamp_paid.checked, stamp_paid_on: E.stamp_paid_on.value || null, stamp_ref: txt('stamp_ref'),
-          reg_fee: num('reg_fee'), reg_fee_paid: E.reg_fee_paid.checked, reg_date: E.reg_date.value || null, reg_time: E.reg_time.value || null, sro: txt('sro'), status: E.status.value, doc_no: txt('doc_no'), registered_on: E.registered_on.value || null, remarks: txt('remarks') };
+          reg_fee: num('reg_fee'), reg_fee_paid: E.reg_fee_paid.checked, reg_date: E.reg_date.value || null, reg_time: E.reg_time.value || null, sro: txt('sro'), status: E.status.value, doc_no: txt('doc_no'), remarks: txt('remarks') };
+        RSTEP.forEach(([k]) => { const nv = E[k].value || null; if (isAdmin() || !r || nv !== (r[k] || null)) row[k] = nv; });
+        if (!isAdmin() && r) RSTEP.forEach(([k]) => { if (r[k]) delete row[k]; });
+        if (row.handover_on && ['lineup', 'docs_ready', 'registered', 'index2'].includes(row.status)) row.status = 'delivered';
+        else if (row.registered_on && ['lineup', 'docs_ready'].includes(row.status)) row.status = 'registered';
+        else if (row.draft_on && row.status === 'lineup') row.status = 'docs_ready';
+        if (E.sd_file.files[0]) { const up = await putFile(`${S.me.id}/reg-partner-sd-${Date.now()}.jpg`, E.sd_file.files[0]); if (up.error) return fail(up.error); row.sd_shot = up.path; }
+        for (let i = 1; i < RSTEP.length; i++) { const k = RSTEP[i][0], pk = RSTEP[i - 1][0]; const v1 = k in row ? row[k] : r && r[k], v0 = pk in row ? row[pk] : r && r[pk]; if (v1 && !v0) return toast(`आधी "${RSTEP[i - 1][1].split(' / ')[0]}" पूर्ण करा`, 'err'); }
+        if (E.esbtr_file.files[0]) { const up = await putFile(`${S.me.id}/reg-partner-esbtr-${Date.now()}.jpg`, E.esbtr_file.files[0]); if (up.error) return fail(up.error); row.esbtr_photo = up.path; if (!row.esbtr_recd_on) row.esbtr_recd_on = today(); }
         if (!r) { if (E.pid) pr = PD.pr.find(x => x.id === +E.pid.value) || pr; row.project_id = pr.id; }
-        const { error } = r ? await S.sb.from('builder_regs').update(row).eq('id', r.id) : await S.sb.from('builder_regs').insert(row);
+        const { data: sv, error } = r ? await S.sb.from('builder_regs').update(row).eq('id', r.id).select() : await S.sb.from('builder_regs').insert(row).select();
         if (error) return fail(error);
+        if (sv && sv[0]) pushToMis(sv[0]);
         close(); toast('Saved ✔', 'ok'); await loadPartners(); if (P.view !== 'pr') { P.view = 'pr'; P.pr = pr.id; P.b = pr.builder_id; } drawPartners(); }); });
     });
   }

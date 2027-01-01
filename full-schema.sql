@@ -2530,3 +2530,15 @@ do $$ declare t text; begin
   end loop;
 end $$;
 alter table public.builder_projects add column if not exists mis_url text check (mis_url is null or mis_url like 'https://docs.google.com/%');
+
+-- Jan 1 2027: partners — stamp duty rate per project, registration step dates
+alter table public.builder_projects add column if not exists stamp_rate numeric(5,2) not null default 6 check (stamp_rate >= 0 and stamp_rate <= 20);
+alter table public.builder_regs add column if not exists draft_on date, add column if not exists esbtr_paid_on date, add column if not exists esbtr_recd_on date, add column if not exists esbtr_photo text, add column if not exists regcopy_on date, add column if not exists handover_on date;
+-- Builder registrations (applied live Jan 1 2027): step dates stamped by the server, steps in order,
+-- who may set which step (project's responsible person / wing-wise, e-SBTR paid list), only admins change a set step,
+-- and every new step notifies admins and the responsible person. The live function is builder_regs_steps().
+alter table public.builder_projects add column if not exists reg_owner uuid references public.profiles(id),
+  add column if not exists esbtr_users uuid[] not null default '{}',
+  add column if not exists wing_owners jsonb not null default '{}'::jsonb;
+alter table public.builder_regs add column if not exists sd_recd_on date, add column if not exists sd_shot text;
+-- see the migration builder_reg_steps_sequence for the trigger body
