@@ -885,6 +885,10 @@
     const b = PD.b.find(x => x.id === P.b), pr = PD.pr.find(x => x.id === P.pr);
     return `<div class="pt-crumbs"><a href="javascript:void 0" data-pgo="list">Partners</a>${b ? ` › <a href="javascript:void 0" data-pgo="b" data-id="${b.id}">${esc(b.name)}</a>` : ''}${pr && P.view === 'pr' ? ` › <b>${esc(pr.name)}</b>` : ''}</div>`;
   }
+  function miniStats(c, money) {
+    return `<div class="pt-mini"><span><b>${c.total}</b> regs</span><span><b>${c.lineup + c.docs_ready}</b> lineup</span><span><b>${c.stamp}</b> SD भरली</span><span><b>${c.registered + c.index2 + c.delivered}</b> registered</span>${money ? `<span><b>${inr(money)}</b> खर्च</span>` : ''}</div>`;
+  }
+  const fold = (title, body, open) => `<details class="pt-fold"${open ? ' open' : ''}><summary>${title}</summary><div class="pt-fold-b">${body}</div></details>`;
   function kpiRow(c, money) {
     return `<div class="kpis">${kpi('Registrations', c.total, `${c.lineup} lineup · ${c.docs_ready} docs ready`, 'blue')}${kpi('Stamp duty भरली', c.stamp, `of ${c.total}`, 'amber')}
       ${kpi('Registered', c.registered + c.index2 + c.delivered, `${c.index2} Index II · ${c.delivered} delivered`, 'green')}${kpi('Expenses / खर्च', inr(money), '', 'red')}</div>`;
@@ -928,12 +932,12 @@
       <div class="rp-foot">Second Opnion · SO Team · ${esc(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}</div>`;
   }
   const addDaysISO = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
-  function lineupHTML(rows, title) {
-    const t0 = today(), up0 = rows.filter(r => r.reg_date && r.reg_date >= t0 && !['cancelled'].includes(r.status) && !r.handover_on).sort((a, b) => (a.reg_date + (a.reg_time || '')).localeCompare(b.reg_date + (b.reg_time || '')));
+  function lineupHTML(rows, title, days0) {
+    const t0 = today(), lim = days0 ? addDaysISO(t0, days0) : '9999', up0 = rows.filter(r => r.reg_date && r.reg_date >= t0 && r.reg_date <= lim && !['cancelled'].includes(r.status) && !r.handover_on).sort((a, b) => (a.reg_date + (a.reg_time || '')).localeCompare(b.reg_date + (b.reg_time || '')));
     const days = [...new Set(up0.map(r => r.reg_date))];
     const stepCell = r => { const s0 = rStep(r); return s0 ? `<span class="badge ${s0.i >= 3 ? 'b-paid' : 'b-pending'}">${esc(s0.t.split(' / ')[0])}</span><div class="sub muted">${esc(fmtDate(s0.d))}</div>` : '<span class="badge b-nobill">नवीन</span>'; };
-    return `<div class="card"><div class="card-head"><h3>${title || '📅 Registration lineup / पुढची रजिस्ट्रेशन'} (${up0.length})</h3><span><button class="btn btn-ghost btn-sm" data-padd="xl">📥 Excel upload</button> <button class="btn btn-gold btn-sm" data-padd="reg">＋ Registration</button></span></div>
-      ${days.length ? days.slice(0, 30).map(d => { const L0 = up0.filter(r => r.reg_date === d);
+    return `<div class="card"><div class="card-head"><h3>${title || (days0 ? `📅 पुढचे ${days0} दिवस` : '📅 Registration lineup')} (${up0.length})</h3><span><button class="btn btn-ghost btn-sm" data-pgo="cal">कॅलेंडर ›</button>${days0 ? '' : ' <button class="btn btn-gold btn-sm" data-padd="reg">＋</button>'}</span></div>
+      ${days.length ? days.slice(0, days0 ? 7 : 30).map(d => { const L0 = up0.filter(r => r.reg_date === d);
         return `<div class="lu-day"><div class="lu-dh">${d === t0 ? 'आज · ' : ''}${esc(fmtDate(d))} <span class="muted">· ${L0.length}</span></div><div class="table-wrap"><table><tbody>
         ${L0.map(r => `<tr class="pt-row" data-reg="${r.id}"><td>${r.reg_time ? esc(hm12(r.reg_time)) : '—'}</td><td><b>${esc(flatOf(r))}</b> ${esc(r.customer_name)}<div class="sub muted">${esc(prName(r.project_id))}${r.stamp_duty ? ` · SD ${inr(r.stamp_duty)}` : ''}</div></td><td>${stepCell(r)}</td></tr>`).join('')}</tbody></table></div></div>`; }).join('')
         : '<p class="muted">पुढच्या तारखेचं रजिस्ट्रेशन नाही.</p>'}</div>`;
@@ -949,14 +953,18 @@
     const adm = isAdmin(), V = $('#view');
     if (P.view === 'list') {
       const sumEx = PD.ex.reduce((a, x) => a + +x.amount, 0);
-      V.innerHTML = `${kpiRow(regCounts(PD.rg), sumEx)}
-        <div class="card"><div class="card-head"><h3>🤝 Partners / पार्टनर्स (${PD.b.filter(b => b.active).length})</h3><span><button class="btn btn-ghost btn-sm" data-pgo="cal">📅 Calendar</button> <button class="btn btn-ghost btn-sm" data-pgo="report">📄 Report</button> ${adm ? '<button class="btn btn-gold btn-sm" data-padd="b">＋ Partner</button>' : ''}</span></div>
-        <div class="pt-grid">${PD.b.filter(b => b.active || adm).map(b => { const prs = PD.pr.filter(x => x.builder_id === b.id); const rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)); const c = regCounts(rows);
-          return `<button type="button" class="pt-card" data-pgo="b" data-id="${b.id}"><b>${esc(b.name)}</b>${b.active ? '' : ' <span class="badge b-nobill">बंद</span>'}
-            <div class="sub">${esc((b.services || []).join(' · '))}</div><div class="pt-nums"><span>${prs.length} projects</span><span>${c.total} regs</span><span>${c.lineup + c.docs_ready} lineup</span></div></button>`; }).join('') || '<p class="muted">अजून पार्टनर नाहीत.</p>'}</div></div>
+      const t0 = today(), t1 = addDaysISO(t0, 1), E0 = calEntries ? calEntries() : [];
+      const nToday = E0.filter(e => e.d === t0 && !e.moved).length, nTom = E0.filter(e => e.d === t1 && !e.moved).length, nLate = E0.filter(e => calState(e) === 'late').length;
+      const pstat = b => { const prs = PD.pr.filter(x => x.builder_id === b.id), rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)), c = regCounts(rows);
+        const lv = prs.map(x => LIVE[x.id]).filter(L => L && L.ok), units = lv.reduce((a2, L) => a2 + (L.rt ? L.rt.rows.length : L.det.length), 0);
+        const done = lv.reduce((a2, L) => a2 + (L.rt ? L.rt.rows.filter(r => rtDone(r[18])).length : liveStages(L).rows.filter(z => /Completed/.test(z.st)).length), 0);
+        return `${prs.length} project${prs.length === 1 ? '' : 's'}${units ? ` · ${units} MIS units · ${done} झाली` : ''}${c.total ? ` · ${c.total} app regs` : ''}`; };
+      V.innerHTML = `<div class="pt-actions"><button class="btn btn-ghost btn-sm" data-pgo="cal">📅 Calendar</button><button class="btn btn-ghost btn-sm" data-pgo="report">📄 Report</button><button class="btn btn-ghost btn-sm" data-padd="xl">📥 Excel</button><button class="btn btn-gold btn-sm" data-padd="reg">＋ Registration</button>${adm ? '<button class="btn btn-ghost btn-sm" data-padd="b">＋ Partner</button>' : ''}</div>
+        <div class="pt-mini pt-day"><button type="button" data-pgo="cal"><b>${nToday}</b> आज</button><button type="button" data-pgo="cal"><b>${nTom}</b> उद्या</button><button type="button" data-pgo="cal" class="${nLate ? 'late' : ''}"><b>${nLate}</b> राहिलेले</button></div>
         <div id="ptTom">${tomorrowHTML()}</div>
-        <div id="ptSum">${partnerStatusHTML()}</div>
-        ${lineupHTML(PD.rg)}`;
+        <div class="card pt-list"><div class="card-head"><h3>🤝 Partners (${PD.b.filter(b => b.active).length})</h3></div>
+        ${PD.b.filter(b => b.active || adm).map(b => `<button type="button" class="pt-li" data-pgo="b" data-id="${b.id}"><div><b>${esc(b.name)}</b>${b.active ? '' : ' <span class="badge b-nobill">बंद</span>'}<div class="sub muted" data-pst="${b.id}">${esc(pstat(b))}</div></div><span class="pt-go">›</span></button>`).join('') || '<p class="muted">अजून पार्टनर नाहीत.</p>'}</div>
+        ${lineupHTML(PD.rg, null, 7)}`;
       PD.pr.filter(x => x.mis_url && x.active !== false && !LIVE[x.id]).forEach(x => loadLive(x));
     } else if (P.view === 'cal') {
       PD.pr.filter(x => x.mis_url && x.active !== false && !LIVE[x.id]).forEach(x => loadLive(x));
@@ -973,11 +981,11 @@
       const prs = PD.pr.filter(x => x.builder_id === b.id), rows = PD.rg.filter(r => prs.some(x => x.id === r.project_id)), ex = PD.ex.filter(x => x.builder_id === b.id);
       V.innerHTML = `${crumbs()}<div class="card"><div class="card-head"><h3>${esc(b.name)}</h3>${adm ? `<span><button class="btn btn-ghost btn-sm" data-pedit="b" data-id="${b.id}">✏ Edit</button> <button class="btn btn-gold btn-sm" data-padd="pr">＋ Project</button></span>` : ''}</div>
         <div class="sub">${esc((b.services || []).join(' · '))}${b.contact_person ? ' · ' + esc(b.contact_person) : ''}${b.phone ? ' · ' + esc(b.phone) : ''}${b.email ? ' · ' + esc(b.email) : ''}</div>${b.notes ? `<p class="muted">${esc(b.notes)}</p>` : ''}</div>
-        ${kpiRow(regCounts(rows), ex.reduce((a, x) => a + +x.amount, 0))}
+        ${miniStats(regCounts(rows), ex.reduce((a, x) => a + +x.amount, 0))}
         <div class="card"><div class="card-head"><h3>🏢 Projects (${prs.length})</h3></div><div class="pt-grid">
         ${prs.map(x => { const c = regCounts(PD.rg.filter(r => r.project_id === x.id)); return `<button type="button" class="pt-card" data-pgo="pr" data-id="${x.id}"><b>${esc(x.name)}</b>${x.active ? '' : ' <span class="badge b-nobill">बंद</span>'}
           <div class="sub">${esc([x.location, x.sro].filter(Boolean).join(' · '))}${x.mis_url ? ' · 📊 MIS' : ''}${x.reg_owner || Object.keys(x.wing_owners || {}).length ? ` · 👤 ${esc([x.reg_owner && personName(x.reg_owner), ...Object.entries(x.wing_owners || {}).map(([wg, id]) => `${wg}: ${personName(id)}`)].filter(Boolean).join(', '))}` : ''}</div><div class="pt-nums"><span>${c.total} regs</span><span>${c.lineup + c.docs_ready} lineup</span><span>${c.registered + c.index2 + c.delivered} done</span></div></button>`; }).join('') || '<p class="muted">अजून प्रोजेक्ट नाही.</p>'}</div></div>
-        ${lineupHTML(rows)}${expCardHTML(ex, b.id, null)}`;
+        ${lineupHTML(rows, null, 7)}${fold(`💵 खर्च · ${inr(ex.reduce((a, x) => a + +x.amount, 0))}`, expCardHTML(ex, b.id, null))}`;
     } else {
       const x = PD.pr.find(y => y.id === P.pr); if (!x) { P.view = 'list'; return drawPartners(); }
       const all = PD.rg.filter(r => r.project_id === x.id), ex = PD.ex.filter(e => e.project_id === x.id);
@@ -986,15 +994,17 @@
       V.innerHTML = `${crumbs()}<div class="card"><div class="card-head"><h3>${esc(x.name)}</h3><span>${x.mis_url ? `<a class="btn btn-ghost btn-sm" href="${esc(x.mis_url)}" target="_blank" rel="noopener">📊 MIS उघडा</a> ` : ''}${adm ? `<button class="btn btn-ghost btn-sm" data-pedit="pr" data-id="${x.id}">✏ Edit</button> ` : ''}<button class="btn btn-gold btn-sm" data-padd="reg">＋ Registration</button></span></div>
         <div class="sub">${esc([x.location, x.sro && 'SRO: ' + x.sro].filter(Boolean).join(' · '))}</div>${x.mis_url ? '<p class="sub muted">या प्रोजेक्टचा पूर्ण डेटा त्याच्या MIS शीटमध्ये Google Drive वर आहे. ती शीट उघडायला तुमच्या Google खात्याला तिची परवानगी लागते.</p>' : ''}</div>
         <div id="ptLive">${x.mis_url && sheetIdOf(x.mis_url) ? liveHTML(x) : ''}</div>
-        ${kpiRow(regCounts(all), ex.reduce((a, e) => a + +e.amount, 0))}
-        ${lineupHTML(all)}
+        ${miniStats(regCounts(all), ex.reduce((a, e) => a + +e.amount, 0))}
+        ${lineupHTML(all, null, 7)}
+        <details class="pt-fold"${all.length && !x.mis_url || P.q || P.st ? ' open' : ''}><summary>📋 App मधली रजिस्ट्रेशन (${all.length})</summary><div class="pt-fold-b">
         <div class="card"><div class="card-head"><h3>📋 Registrations (${rows.length})</h3>
           <div class="filters"><input class="input" id="ptQ" placeholder="Flat / नाव / मोबाईल शोधा" value="${esc(P.q)}" style="max-width:220px"><select class="input" id="ptSt" style="max-width:200px"><option value="">All status</option>${Object.entries(REG_ST).map(([k, v]) => `<option value="${k}"${P.st === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></div></div>
         <div class="table-wrap"><table><thead><tr><th>Flat</th><th>Customer</th><th>Type</th><th>Reg. date</th><th class="num">Stamp duty</th><th>Status</th><th>Doc no.</th></tr></thead><tbody>
         ${rows.map(r => `<tr class="pt-row" data-reg="${r.id}"><td><b>${esc(flatOf(r))}</b></td><td>${esc(r.customer_name)}${r.customer_mobile ? `<div class="sub">${esc(r.customer_mobile)}</div>` : ''}</td><td>${esc((BDEAL[r.deal_type] || '').split(' /')[0])}</td>
           <td>${r.reg_date ? esc(fmtDate(r.reg_date)) + (r.reg_time ? ' · ' + esc(hm12(r.reg_time)) : '') : '—'}</td><td class="num">${r.stamp_duty ? inr(r.stamp_duty) : '—'} ${r.stamp_paid ? '<span class="badge b-paid">✔</span>' : r.stamp_duty ? '<span class="badge b-rejected">बाकी</span>' : ''}</td>
           <td><span class="badge ${REG_BADGE[r.status]}">${esc(REG_ST[r.status])}</span></td><td>${esc(r.doc_no || '')}</td></tr>`).join('') || emptyRow(7, 'अजून रजिस्ट्रेशन नाही. "＋ Registration" ने टाका.')}</tbody></table></div></div>
-        ${expCardHTML(ex, x.builder_id, x.id)}`;
+        </div></details>
+        ${fold(`💵 खर्च · ${inr(ex.reduce((a, e) => a + +e.amount, 0))}`, expCardHTML(ex, x.builder_id, x.id))}`;
       if (x.mis_url && sheetIdOf(x.mis_url) && !LIVE[x.id]) loadLive(x);
       const qi = $('#ptQ'), si = $('#ptSt');
       qi.addEventListener('input', () => { P.q = qi.value; const pos = qi.selectionStart; drawPartners(); const n = $('#ptQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} });
@@ -1067,8 +1077,7 @@
           const map = {}; const used = new Set(); XL_COLS.forEach(([kk, , re]) => { const i = head.findIndex((c, jj) => !used.has(jj) && re.test(c)); map[kk] = i; if (i >= 0) used.add(i); });
           LIVE[x.id].acf = { tab: at, head, map, rows: a.slice(Math.max(0, hi) + 1).filter(r => r.some(c => String(c).trim())) }; } } catch (e) { logErr('partners acf', e); } }
     if (P.view === 'pr' && P.pr === x.id && $('#ptLive')) $('#ptLive').innerHTML = liveHTML(x);
-    if (P.view === 'list' && $('#ptSum')) $('#ptSum').innerHTML = partnerStatusHTML();
-    if (P.view === 'list' && $('#ptTom')) $('#ptTom').innerHTML = tomorrowHTML();
+    if (P.view === 'list' && $('#ptTom')) { drawPartners(); return; }
     if (P.view === 'cal' && $('#calBox')) $('#calBox').innerHTML = calHTML();
     if (P.view === 'report' && $('#rpBox')) $('#rpBox').innerHTML = regReportHTML(P.rd || today());
   }
@@ -1139,9 +1148,8 @@
   function tomorrowHTML() {
     const L0 = tomorrowList(); if (!L0.length) return '';
     TOM = L0;
-    return `<div class="card"><div class="card-head"><h3>🔔 उद्याचं रजिस्ट्रेशन · ${L0.length}</h3><span class="muted">${esc(fmtDate(addDaysISO(today(), 1)))} · कस्टमरला आठवण पाठवा</span></div>
-      <div class="table-wrap"><table><tbody>${L0.map((z, i) => `<tr><td>${z.time ? esc(hm12(z.time)) : '—'}</td><td><b>${esc(z.unit)}</b> ${esc(z.name || '')}<div class="sub muted">${esc(z.pj.name || '')}</div></td>
-        <td class="num">${waNum(z.mobile) ? `<button type="button" class="btn btn-gold btn-sm" data-tomwa="${i}">📲 आठवण</button>` : '<span class="badge b-nobill">नंबर नाही</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
+    return fold(`🔔 उद्या ${L0.length} रजिस्ट्रेशन <span class="muted">· आठवण पाठवा</span>`, `<div class="table-wrap"><table><tbody>${L0.map((z, i) => `<tr><td>${z.time ? esc(hm12(z.time)) : '—'}</td><td><b>${esc(z.unit)}</b> ${esc(z.name || '')}<div class="sub muted">${esc(z.pj.name || '')}</div></td>
+        <td class="num">${waNum(z.mobile) ? `<button type="button" class="btn btn-gold btn-sm" data-tomwa="${i}">📲 आठवण</button>` : '<span class="badge b-nobill">नंबर नाही</span>'}</td></tr>`).join('')}</tbody></table></div>`);
   }
   let TOM = [];
   function partnerStatusHTML() {
@@ -1245,7 +1253,7 @@
     } catch (e) { L.rt = L.rt || { rows: [] }; logErr('partners rt get', e); }
     if ($('#ptLive') && P.pr === x.id) $('#ptLive').innerHTML = liveHTML(x);
     if (P.view === 'report' && $('#rpBox')) $('#rpBox').innerHTML = regReportHTML(P.rd || today());
-    if (P.view === 'list' && $('#ptTom')) $('#ptTom').innerHTML = tomorrowHTML();
+    if (P.view === 'list' && $('#ptTom')) drawPartners();
     if (P.view === 'cal' && $('#calBox')) $('#calBox').innerHTML = calHTML();
     trackSnap(x, L).catch(e => logErr('track snap', e));
     seenStages(x, L).catch(e => logErr('stage seen', e));
@@ -1258,8 +1266,7 @@
     const inReg = z => PD.rg.some(r => r.project_id === x.id && r.status !== 'cancelled' && String(r.wing || '').toUpperCase() === z.wing && String(r.flat_no) === z.flat_no);
     const seen = new Set(), fresh = list.filter(z => { const k = z.wing + '-' + z.flat_no; if (seen.has(k) || inReg(z)) return false; seen.add(k); return true; });
     L.acfList = fresh;
-    return `<div class="notice" style="margin:8px 0"><div class="card-head" style="margin:0 0 6px"><b>📝 Agreement Confirmation आले · ${fresh.length} लाईनअपमध्ये नाहीत</b><span class="muted">${list.length} फॉर्म</span></div>
-      ${fresh.length ? `<div class="table-wrap"><table><tbody>${fresh.slice(0, 100).map((z, i) => `<tr><td><b>${esc([z.wing, z.flat_no].filter(Boolean).join('-'))}</b> ${esc(z.customer_name)}</td><td class="num"><button type="button" class="btn btn-gold btn-sm" data-live="acf" data-i="${i}">＋ Lineup</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="sub muted">आलेले सगळे फॉर्म लाईनअपमध्ये आहेत.</p>'}</div>`;
+    return fold(`📝 Agreement Confirmation: <b>${fresh.length}</b> नवीन <span class="muted">· ${list.length} फॉर्म</span>`, `${fresh.length ? `<div class="table-wrap"><table><tbody>${fresh.slice(0, 100).map((z, i) => `<tr><td><b>${esc([z.wing, z.flat_no].filter(Boolean).join('-'))}</b> ${esc(z.customer_name)}</td><td class="num"><button type="button" class="btn btn-gold btn-sm" data-live="acf" data-i="${i}">＋ Lineup</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="sub muted">आलेले सगळे फॉर्म लाईनअपमध्ये आहेत.</p>'}`);
   }
   function liveHTML(x) {
     const L = LIVE[x.id];
@@ -1269,7 +1276,7 @@
     const stages = {}; L.trk.forEach(r => { const st = r[14] || '—'; stages[st] = (stages[st] || 0) + 1; });
     const appOf = (w, u) => L.app.find(r => String(r[0]).trim().toUpperCase() === String(w).trim().toUpperCase() && String(r[1]).trim() === String(u).trim());
     const tab = L.tab, tb = (k, t) => `<button type="button" class="btn btn-sm ${tab === k ? 'btn-gold' : 'btn-ghost'}" data-live="tab" data-t="${k}">${t}</button>`;
-    const key = L.det.length && L.key && L.key.length > 1 ? `<div class="kpis">${L.key[0].slice(0, 6).map((h, i) => kpi(h, L.key[1][i] || '—', '', ['blue', 'green', 'amber', 'red', 'brown', 'green'][i])).join('')}</div>` : '';
+    const key = L.det.length && L.key && L.key.length > 1 ? `<div class="pt-mini">${L.key[0].slice(0, 6).map((h, i) => `<span><b>${esc(L.key[1][i] || '—')}</b> ${esc(h)}</span>`).join('')}</div>` : '';
     let body = '';
     const SG = liveStages(L), fl = L.flt && SG.rows.filter(z => z.st === L.flt);
     const stat = SG.rows.length ? `<div class="sub" style="margin:6px 0 4px"><b>सध्याचं स्टेटस</b> <span class="muted">· आकड्यावर दाबा, कस्टमर दिसतील</span></div>${liveStatusHTML(x, L, false)}
