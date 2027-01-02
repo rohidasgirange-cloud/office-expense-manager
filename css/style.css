@@ -841,3 +841,9 @@ em.b { background: #2563eb; } em.g { background: var(--green); } em.r { backgrou
 .pt-fold { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin: 0 0 10px; } .pt-fold > summary { padding: 11px 14px; cursor: pointer; font-weight: 600; list-style: none; } .pt-fold > summary::-webkit-details-marker { display: none; }
 .pt-fold > summary::after { content: '›'; float: right; color: var(--muted); transition: transform .2s; } .pt-fold[open] > summary::after { transform: rotate(90deg); } .pt-fold-b { padding: 0 12px 12px; } .pt-fold-b > .card { margin: 0; box-shadow: none; border: 0; padding: 0; }
 .pt-live .filters { flex-wrap: nowrap; overflow-x: auto; } .pt-live .filters .btn { white-space: nowrap; flex: 0 0 auto; }
+
+/* after Out: centre button is inert until midnight */
+.tabbar a.tab-in.tab-done { pointer-events: none; cursor: default; color: var(--muted, #9ca3af); }
+.tabbar a.tab-in.tab-done span { background: linear-gradient(135deg, #475569, #334155); box-shadow: none; }
+.att-outdone { display: flex; gap: 12px; align-items: center; margin-top: 10px; padding: 10px; border-radius: 12px; background: rgba(16,185,129,.12); }
+.att-outph { width: 74px; height: 74px; object-fit: cover; border-radius: 10px; cursor: pointer; flex: none; }

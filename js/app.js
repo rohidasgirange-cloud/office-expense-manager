@@ -24,7 +24,18 @@
     const tin = document.querySelector('.tabbar .tab-in'); if (!tin || !S.me) return;
     const r0 = attRow(S.me.id, today());
     const st = !r0 || !r0.check_in ? 'in' : r0.check_out ? 'done' : 'out';
-    tin.lastChild.textContent = st === 'in' ? 'Check In' : st === 'out' ? 'Check Out' : 'Out';
+    tin.lastChild.textContent = st === 'in' ? 'Check In' : st === 'out' ? 'Check Out' : 'Out झालं';
+    // after Out nothing can be done from this button until 12 midnight (a new day brings Check In back)
+    const done = st === 'done';
+    tin.classList.toggle('tab-done', done);
+    tin.firstChild.textContent = done ? '✅' : '🕘';
+    if (done) { tin.setAttribute('aria-disabled', 'true'); tin.setAttribute('tabindex', '-1'); tin.title = 'आजचं Out झालं. रात्री 12 नंतर Check In'; }
+    else { tin.removeAttribute('aria-disabled'); tin.removeAttribute('tabindex'); tin.title = ''; }
+    setTimeout(loadOutPh, 600);
+  }
+  // the Out photo on "today" card
+  function loadOutPh() {
+    document.querySelectorAll('img[data-outph]:not([src])').forEach(i => signedUrl(i.dataset.outph).then(u => { i.src = u; i.hidden = false; }).catch(() => {}));
   }
   setInterval(() => {
     const d = today();
@@ -2072,10 +2083,10 @@
     if (window.soBotMount) window.soBotMount({ admin: isAdmin(), first: (realName(S.me) || '').split(' ')[0] });
     $('#menuBtn').onclick = () => $('#app').classList.add('drawer-open');
     $('#tabMenu').onclick = () => $('#app').classList.add('drawer-open');
-    $('#tabbar .tab-in').addEventListener('click', () => setTimeout(() => {
+    $('#tabbar .tab-in').addEventListener('click', e => { if (e.currentTarget.classList.contains('tab-done')) { e.preventDefault(); e.stopPropagation(); return; } setTimeout(() => {
       const r0 = attRow(S.me.id, today()), want = r0 && r0.check_in ? (r0.check_out ? null : 'out') : 'in';
       const b = want && $(`#view [data-punch="${want}"]`); if (b) b.click();
-    }, 350));
+    }, 350); });
     $('#overlay').onclick = closeDrawer;
     $('#logoutBtn').onclick = () => { if (window.soBotUnmount) window.soBotUnmount(); S.sb.auth.signOut(); };
     $('#pwBtn').onclick = () => changePassword(false);
@@ -2273,7 +2284,7 @@
           ${pill(pend.length, 'Expenses waiting', '#expenses', 'brown')}
           ${pill(myLv.length, 'Leave waiting', '#attendance', 'violet')}
           ${pill(S.leaves.filter(l => l.alternate_user === S.me.id && l.status === 'pending' && l.handover_status === 'waiting').length, 'Handover for me / माझ्याकडे काम', '#attendance', 'amber')}
-          ${pill(S.leaves.filter(l => l.alternate_user === S.me.id && l.handover_status === 'accepted' && ['pending', 'approved'].includes(l.status) && !l.report_at && !reportDue(l)).length, 'Accepted handovers / स्वीकारलेली कामं', '#attendance', 'violet')}
+          ${pill(S.leaves.filter(l => l.alternate_user === S.me.id && l.handover_status === 'accepted' && ['pending', 'approved'].includes(l.status) && !l.final_approved_at && !l.report_at && !reportDue(l)).length, 'Accepted handovers / स्वीकारलेली कामं', '#attendance', 'violet')}
           ${pill(S.leaves.filter(l => l.alternate_user === S.me.id && reportDue(l)).length, 'Handover report due / रिपोर्ट द्यायचा', '#attendance', 'red')}
           ${pill(S.leaves.filter(l => l.user_id === S.me.id && confirmDue(l)).length, 'Confirm work status / status confirm करा', '#attendance', 'red')}
           ${pill(myAs.length, 'Assets with me', '#assets', 'blue')}
@@ -3086,7 +3097,7 @@
   const lvDays = r => { let n = 0; for (let d = new Date(r.from_date + 'T00:00:00'); isoLocal(d) <= r.to_date; d.setDate(d.getDate() + 1)) if (d.getDay() !== weeklyOffOf(r.user_id)) n++; return r.leave_type === 'half_day' ? n / 2 : n; };
   const workList = r => String((r && r.pending_work) || '').split(/\n|;/).map(x => x.trim()).filter(Boolean);
   const workListHTML = r => `<ol class="ho-list">${workList(r).map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
-  const reportDue = r => r.status === 'approved' && !r.report_at && r.from_date <= today();
+  const reportDue = r => r.status === 'approved' && !r.final_approved_at && !!r.alternate_user && !r.report_at && r.from_date <= today();
   const confirmDue = r => r.status === 'approved' && r.report_at && !r.report_confirmed_at;
   const finalDue = r => r.status === 'approved' && r.report_confirmed_at && !r.final_approved_at;
   const STEPS = ['अर्ज', 'सहकाऱ्याची स्वीकृती', 'Admin मंजुरी', 'कामांचा status', 'तुमचं confirm', 'Admin फायनल मंजुरी'];
@@ -3109,8 +3120,8 @@
         <div class="field"><label>To / पर्यंत</label><input class="input" type="date" name="to" value="${today()}" required></div>
         <div class="field"><label>Type / प्रकार</label><select class="input" name="type">${Object.entries(LV_TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>
         <div class="field"><label>Reason / कारण</label><input class="input" name="reason" required placeholder="e.g. family function"></div>
-        <div class="field"><label>My work will be handled by / माझं काम कोण पाहणार</label><select class="input" name="alt" required><option value="">Select…</option>${activePeople().filter(p => p.id !== S.me.id).map(p => `<option value="${p.id}">${esc(realName(p) || p.email)}</option>`).join('')}</select></div>
-        <div class="field full"><label>Pending work list / बाकी कामांची यादी <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="work" rows="4" required placeholder="A-906 registration file on 31 Dec&#10;B-607 bank NOC follow-up"></textarea></div>
+        <div class="field"><label>My work will be handled by / माझं काम कोण पाहणार</label><select class="input" name="alt" ${S.me.is_owner ? '' : 'required'}><option value="">${S.me.is_owner ? '(ऐच्छिक)' : 'Select…'}</option>${activePeople().filter(p => p.id !== S.me.id).map(p => `<option value="${p.id}">${esc(realName(p) || p.email)}</option>`).join('')}</select></div>
+        <div class="field full"><label>Pending work list / बाकी कामांची यादी <span class="muted">(एका ओळीत एक काम)</span></label><textarea class="input" name="work" rows="4" ${S.me.is_owner ? '' : 'required'} placeholder="A-906 registration file on 31 Dec&#10;B-607 bank NOC follow-up"></textarea></div>
         <div class="field full muted" style="font-size:12.5px">अर्ज आधी तुम्ही निवडलेल्या सहकाऱ्याकडे जातो. त्यांनी बाकी कामं वाचून स्वीकारलं की तो Admin कडे मंजुरीसाठी जातो. त्यांनी नाकारलं किंवा रजेच्या दिवसापर्यंत स्वीकारलं नाही, तर रजा होणार नाही. रजेनंतर त्यांनी प्रत्येक कामाचा status टाकून रिपोर्ट दिल्यावरच रजा हजेरीत पक्की होते.</div>
         <div class="field full reason" id="lvLate" hidden>⚠ ${esc(LATE_WARN)}</div>
         <div class="form-actions"><button class="btn btn-gold" type="submit">Apply for leave / अर्ज पाठवा</button></div>
@@ -3135,7 +3146,7 @@
         <div class="rep-extra"></div><button class="btn btn-ghost btn-sm" type="button" data-addx>+ नवीन काम / Extra task</button></div>
         <div class="ho-act"><button class="btn btn-gold btn-sm" type="submit">Submit report / सबमिट</button></div></form>`).join('')}</div>` : '');
     // work I already accepted: stays visible until my report for it is in
-    const acc = S.leaves.filter(l => l.alternate_user === S.me.id && l.handover_status === 'accepted' && ['pending', 'approved'].includes(l.status) && !l.report_at && !reportDue(l));
+    const acc = S.leaves.filter(l => l.alternate_user === S.me.id && l.handover_status === 'accepted' && ['pending', 'approved'].includes(l.status) && !l.final_approved_at && !l.report_at && !reportDue(l));
     const accHTML = acc.length ? `<div class="card handover"><div class="card-head"><h3>📌 मी स्वीकारलेली कामं / Accepted handovers (${acc.length})</h3></div>
       ${acc.map(l => `<div class="ho-item"><div style="flex:1"><b>${esc(personName(l.user_id))}</b> रजेवर: ${esc(fmtDate(l.from_date))}${l.to_date !== l.from_date ? ' – ' + esc(fmtDate(l.to_date)) : ''}
         <span class="badge ${l.status === 'approved' ? 'b-approved' : 'b-pending'}">${l.status === 'approved' ? 'रजा मंजूर' : 'Admin मंजुरी बाकी'}</span>
@@ -3208,11 +3219,11 @@
     f.addEventListener('submit', e => {
       e.preventDefault();
       if (el.to.value < el.from.value) return toast('To date is before From date', 'err');
-      if (!el.alt.value) return toast('Choose who will handle your work / काम कोण पाहणार ते निवडा', 'err');
-      if (!el.work.value.trim()) return toast('Write the pending work list / बाकी कामं लिहा', 'err');
+      if (!S.me.is_owner && !el.alt.value) return toast('Choose who will handle your work / काम कोण पाहणार ते निवडा', 'err');
+      if (!S.me.is_owner && !el.work.value.trim()) return toast('Write the pending work list / बाकी कामं लिहा', 'err');
       const late = el.from.value < today();
       const go = () => busy(f.querySelector('button[type=submit]'), async () => {
-        const { error } = await S.sb.from('leave_requests').insert({ user_id: S.me.id, from_date: el.from.value, to_date: el.to.value, leave_type: el.type.value, reason: el.reason.value.trim(), alternate_user: el.alt.value, pending_work: el.work.value.trim() });
+        const { error } = await S.sb.from('leave_requests').insert({ user_id: S.me.id, from_date: el.from.value, to_date: el.to.value, leave_type: el.type.value, reason: el.reason.value.trim(), alternate_user: el.alt.value || null, pending_work: el.work.value.trim() || null });
         if (error) return fail(error);
         toast(late ? 'उशिरा अर्ज पाठवला. आधी सहकाऱ्याकडे, मग Admin कडे वेगळा दिसेल.' : 'अर्ज पाठवला ✔ आधी सहकाऱ्याकडे स्वीकृतीसाठी गेला', 'ok'); await loadData(); route();
       });
@@ -3816,9 +3827,9 @@
           ${openItems.map(it => `<div class="vi-row"><div class="vi-task">${esc(it.task)}${it.place_name ? ` <span class="muted">· ${esc(it.place_name)}</span>` : ''}</div>
             <div class="seg"><label><input type="radio" name="vi${it.id}" value="done"> ✅ डन</label><label><input type="radio" name="vi${it.id}" value="pending"> ⏳ पेंडिंग</label></div></div>`).join('')}</div>` : ''}
         ${kind === 'out' ? `<div class="field full reason-box" id="outFar" hidden><div class="reason" id="outFarMsg"></div>
-          <label>दुसऱ्या ठिकाणाहून Out का करताय? / Reason and details <span class="badge b-pending">Compulsory</span></label>
+          <label>दुसऱ्या ठिकाणाहून Out का करताय? / Reason and details ${S.me.is_owner ? '<span class="muted">(ऐच्छिक)</span>' : '<span class="badge b-pending">Compulsory</span>'}</label>
           <textarea class="input" name="oreason" rows="2" placeholder="उदा. SRO मधून थेट घरी, काम उशिरा संपलं"></textarea>
-          <div class="sub muted">हे Abhijeet Mohite सरांकडे मंजुरीसाठी जाईल.</div></div>` : ''}
+          <div class="sub muted">${S.me.is_owner ? 'फक्त नोंदीसाठी. मंजुरीची गरज नाही.' : 'हे Abhijeet Mohite सरांकडे मंजुरीसाठी जाईल.'}</div></div>` : ''}
         <div class="field full"><label>Live photo / लाईव्ह फोटो <span class="badge b-pending">Compulsory</span></label>
           <label class="file-drop"><input type="file" name="shot" accept="image/*" capture="user">
             <div class="big">📷 Tap to take photo now</div><div class="small">फोटोच्या खाली नाव, ठिकाण, वेळ आणि location आपोआप छापलं जाईल</div></label>
@@ -3870,7 +3881,7 @@
         const away = needPlace && (mode() !== 'office' || kind === 'leave');
         if (away && (!el.purpose.value.trim() || !el.assigned.value.trim())) return toast('Fill purpose and who gave the work / कशासाठी आणि कोणी सांगितलं ते लिहा', 'err');
         if (kind === 'reach' && !el.why.value.trim()) return toast('इथली कामं लिहा, मगच फोटो सेव्ह होईल', 'err');
-        if (kind === 'out' && ready.far && !el.oreason.value.trim()) return toast('दुसऱ्या ठिकाणाहून Out का करताय ते लिहा', 'err');
+        if (kind === 'out' && ready.far && !S.me.is_owner && !el.oreason.value.trim()) return toast('दुसऱ्या ठिकाणाहून Out का करताय ते लिहा', 'err');
         const vis = openItems.map(it => ({ id: it.id, status: (f.querySelector(`[name=vi${it.id}]:checked`) || {}).value }));
         if (vis.some(v => !v.status)) return toast('प्रत्येक कामाचं डन की पेंडिंग निवडा', 'err');
         busy(sub, async () => {
@@ -3928,7 +3939,11 @@
       btn = `<div class="att-btns">${tr ? '<button class="btn btn-gold att-big" data-punch="reach">📍 नवीन साईटवर In / Reached</button>'
         : '<button class="btn btn-ghost att-big" data-punch="leave">🔄 साईट बदल / Site change</button>'}
         <button class="btn btn-dark att-big" data-punch="out">🏁 Check Out / निघताना</button></div>`; }
-    else state = `In <b>${timeLabel(r.check_in)}</b>${wfhTag(r)} · Out <b>${timeLabel(r.check_out)}</b>${outTag(r)} · ${hrsLabel(hoursOf(r))} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}`;
+    else {
+      state = `In <b>${timeLabel(r.check_in)}</b>${wfhTag(r)} · Out <b>${timeLabel(r.check_out)}</b>${outTag(r)} · ${hrsLabel(hoursOf(r))} ${isLate(r) ? '<span class="badge b-pending">Late</span>' : ''}`;
+      btn = `<div class="att-outdone">${r.out_photo_path ? `<img class="att-outph" alt="Out photo" data-outph="${esc(r.out_photo_path)}" data-attphoto="${esc(r.out_photo_path)}" hidden>` : ''}
+        <div><b>✅ आजचं Out झालं</b> · ${timeLabel(r.check_out)}<div class="sub muted">आता आजच्या हजेरीत काही बदल करता येणार नाही. पुढची हजेरी रात्री 12 नंतर.</div></div></div>`;
+    }
     const ev = r && r.check_in ? dayLog(S.me.id, today()) : [];
     return `<div class="card att-today">
       <div><div class="att-date">${esc(fmtDate(today()))}</div><div class="att-state">${state}</div>
